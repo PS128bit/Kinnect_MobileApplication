@@ -4,16 +4,21 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.EditText
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 16 · Edit profile
   Pre-fills info from the Sign up page (first name, last name, email) and supports
   first-time user profile setup (unique username and bio) before reaching Home.
+  Validates that username, email, and phone number are unique across the database dataset before saving.
  */
 
 class EditProfileActivity : AppCompatActivity() {
@@ -43,6 +48,7 @@ class EditProfileActivity : AppCompatActivity() {
         val etUsername = findViewById<EditText>(R.id.et_edit_username)
         val etBio = findViewById<EditText>(R.id.et_edit_bio)
         val etEmail = findViewById<EditText>(R.id.et_edit_email)
+        val etPhone = findViewById<EditText>(R.id.et_edit_phone)
         val tvAvatar = findViewById<TextView>(R.id.tv_edit_avatar)
 
         val isFirstTime = intent.getBooleanExtra(EXTRA_IS_FIRST_TIME, false)
@@ -66,7 +72,6 @@ class EditProfileActivity : AppCompatActivity() {
 
         if (email.isNotEmpty()) {
             etEmail.setText(email)
-            // Suggest a default username based on email prefix if username is empty
             val defaultUsername = email.substringBefore("@")
             etUsername.setText(defaultUsername)
         }
@@ -84,43 +89,106 @@ class EditProfileActivity : AppCompatActivity() {
             }
         }
 
-        // Save
+        // Save with uniqueness check for username, email, and phone number across the database dataset
         findViewById<TextView>(R.id.tv_edit_save).setOnClickListener {
             val name = etName.text.toString().trim()
             val username = etUsername.text.toString().trim()
             val bio = etBio.text.toString().trim()
             val savedEmail = etEmail.text.toString().trim()
+            val phone = etPhone.text.toString().trim()
 
-            if (isFirstTime && userId != null) {
-                // Save updated info, unique username, and bio to Realtime Database, then go to Home
-                val updates = mapOf(
-                    "name" to name,
-                    "firstName" to firstName,
-                    "lastName" to lastName,
-                    "username" to username,
-                    "bio" to bio,
-                    "email" to savedEmail,
-                    "online" to true
-                )
-                FirebaseDatabase.getInstance().getReference("users").child(userId)
-                    .updateChildren(updates)
-                    .addOnCompleteListener {
-                        val homeIntent = Intent(this, HomeActivity::class.java)
-                        homeIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                        startActivity(homeIntent)
-                        finish()
-                    }
-            } else {
-                val result = Intent()
-                if (name.isNotEmpty()) {
-                    result.putExtra(EXTRA_NAME, name)
-                }
-                if (bio.isNotEmpty()) {
-                    result.putExtra(EXTRA_BIO, bio)
-                }
-                setResult(RESULT_OK, result)
-                finish()
+            if (username.isEmpty() || savedEmail.isEmpty()) {
+                Toast.makeText(this, "Username and email cannot be empty", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
+
+            val usersRef = FirebaseDatabase.getInstance().getReference("users")
+            usersRef.addListenerForSingleValueEvent(object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    var usernameTaken = false
+                    var emailTaken = false
+                    var phoneTaken = false
+
+                    for (child in snapshot.children) {
+                        val childKey = child.key
+                        // Skip current user
+                        if (childKey == userId) continue
+
+                        val dbUsername = child.child("username").getValue(String::class.java) ?: ""
+                        val dbEmail = child.child("email").getValue(String::class.java) ?: ""
+                        val dbPhone = child.child("phone").getValue(String::class.java) ?: ""
+
+                        if (dbUsername.isNotEmpty() && dbUsername.equals(username, ignoreCase = true)) {
+                            usernameTaken = true
+                        }
+                        if (dbEmail.isNotEmpty() && dbEmail.equals(savedEmail, ignoreCase = true)) {
+                            emailTaken = true
+                        }
+                        if (phone.isNotEmpty() && dbPhone.isNotEmpty() && dbPhone == phone) {
+                            phoneTaken = true
+                        }
+                    }
+
+                    when {
+                        usernameTaken -> {
+                            Toast.makeText(
+                                this@EditProfileActivity,
+                                "Error: This username is already taken by another user!",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        emailTaken -> {
+                            Toast.makeText(
+                                this@EditProfileActivity,
+                                "Error: This email is already registered by another user!",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        phoneTaken -> {
+                            Toast.makeText(
+                                this@EditProfileActivity,
+                                "Error: This phone number is already in use by another user!",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        else -> {
+                            // All fields are unique / valid, proceed with saving update
+                            val updates = mapOf(
+                                "name" to name,
+                                "firstName" to firstName,
+                                "lastName" to lastName,
+                                "username" to username,
+                                "bio" to bio,
+                                "email" to savedEmail,
+                                "phone" to phone,
+                                "online" to true
+                            )
+                            if (userId != null) {
+                                usersRef.child(userId).updateChildren(updates).addOnCompleteListener {
+                                    if (isFirstTime) {
+                                        val homeIntent = Intent(this@EditProfileActivity, HomeActivity::class.java)
+                                        homeIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                                        startActivity(homeIntent)
+                                        finish()
+                                    } else {
+                                        val result = Intent()
+                                        result.putExtra(EXTRA_NAME, name)
+                                        result.putExtra(EXTRA_BIO, bio)
+                                        setResult(RESULT_OK, result)
+                                        finish()
+                                    }
+                                }
+                            } else {
+                                finish()
+                            }
+                        }
+                    }
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    Toast.makeText(this@EditProfileActivity, "Database error: ${error.message}", Toast.LENGTH_SHORT).show()
+                }
+            })
         }
     }
 }
