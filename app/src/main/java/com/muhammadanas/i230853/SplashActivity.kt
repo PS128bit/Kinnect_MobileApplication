@@ -7,46 +7,58 @@ import android.os.Looper
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.firebase.auth.FirebaseAuth
 
 /*
   SCREEN 01 · Splash
-  Teal launch screen with the Kinnect logo. Opens Log in automatically after 2 seconds.
+  Teal launch screen with the Kinnect logo.
+  Remains visible for 5 seconds, then checks authentication state:
+  - If a user is already logged in, navigates directly to Home.
+  - Otherwise, opens Log in.
  */
 
 class SplashActivity : AppCompatActivity() {
 
-    // How long the Splash stays on screen, in milliseconds (2000 ms = 2 seconds)
-    private val splashDelay = 2500L
+    // Splash stays visible for 5 seconds (5000 milliseconds)
+    private val splashDelay = 5000L
 
-    // Handler on the main (UI) thread, used to run code after the delay
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var auth: FirebaseAuth
 
-    // What happens when the delay ends: open Log in with an explicit Intent ,
-    // then finish() Splash so pressing Back on Log in closes the app
-    // instead of returning to the Splash screen.
-    private val openLogin = Runnable {
-        startActivity(Intent(this, LoginActivity::class.java))
-        finish()
+    private val navigateRunnable = Runnable {
+        checkAuthAndNavigate()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
 
-        // This pads the layout so the text never sits underneath them while the teal background still fills the whole screen.
+        auth = FirebaseAuth.getInstance()
+
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
             insets
         }
 
-        // Start the countdown to Log in
-        handler.postDelayed(openLogin, splashDelay)
+        // Start the 5-second countdown
+        handler.postDelayed(navigateRunnable, splashDelay)
+    }
+
+    private fun checkAuthAndNavigate() {
+        val currentUser = auth.currentUser
+        val intent = if (currentUser != null) {
+            Intent(this, HomeActivity::class.java)
+        } else {
+            Intent(this, LoginActivity::class.java)
+        }
+        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        startActivity(intent)
+        finish()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        // Lifecycle cleanup : if the user leaves Splash before the 2 seconds and 500 milliseconds(I love numbers and Maths) are up, cancel the countdown so Log in doesn't pop up later.
-        handler.removeCallbacks(openLogin)
+        handler.removeCallbacks(navigateRunnable)
     }
 }
