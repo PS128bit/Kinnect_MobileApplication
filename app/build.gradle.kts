@@ -1,24 +1,16 @@
 plugins {
-    id("com.android.application")
+    alias(libs.plugins.android.application)
     id("com.google.gms.google-services")
 }
 
-dependencies {
-    implementation(platform("com.google.firebase:firebase-bom:32.8.1"))
-    implementation("com.google.firebase:firebase-analytics")
-    implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
-    implementation("com.google.firebase:firebase-database")
-}
-
 android {
-    namespace = "com.muhammadanas.i230853"
+    namespace = "com.teamsupernova.i230853_i230707"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.muhammadanas.i230853"
+        applicationId = "com.teamsupernova.i230853_i230707"
         minSdk = 24
         targetSdk = 37
         versionCode = 1
@@ -41,6 +33,11 @@ android {
 }
 
 dependencies {
+    // Firebase
+    implementation(platform("com.google.firebase:firebase-bom:35.1.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-database")
+
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.constraintlayout)

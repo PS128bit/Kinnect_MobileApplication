@@ -1,21 +1,22 @@
 {
   "project_info": {
-    "project_number": "211822584465",
-    "project_id": "assignment-2-40a87",
-    "storage_bucket": "assignment-2-40a87.firebasestorage.app"
+    "project_number": "610822230221",
+    "firebase_url": "https://kinnect-784e4-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "kinnect-784e4",
+    "storage_bucket": "kinnect-784e4.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:211822584465:android:8d5da15c5fae6886439530",
+        "mobilesdk_app_id": "1:610822230221:android:f1dec414a403ef79015984",
         "android_client_info": {
-          "package_name": "com.muhammadanas.i230853"
+          "package_name": "com.teamsupernova.i230853_i230707"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyAu24iKy1fbXsfL0HOiJMCT8eO0vVQjSPU"
+          "current_key": "AIzaSyBgM9-aof3x8leEkWcm7_xq7FWJmuJy5Ls"
         }
       ],
       "services": {
