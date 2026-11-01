@@ -2,19 +2,23 @@ package com.teamsupernova.i230853_i230707
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ServerValue
 
 /*
   SCREEN 19 · Menu
-  Log out signs the user out, marks them offline in Realtime Database, and clears back stack.
+  Shortcuts and settings. Log out marks the user offline, signs out and clears the back stack.
  */
 class MenuActivity : AppCompatActivity() {
+
+    private var loggingOut = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,22 +44,33 @@ class MenuActivity : AppCompatActivity() {
             openTab(MarketplaceActivity::class.java)
         }
 
-        // Log out -> Sign out, mark offline in Realtime Database, and clear back stack
-        findViewById<View>(R.id.ll_log_out).setOnClickListener {
-            val currentUser = FirebaseAuth.getInstance().currentUser
-            if (currentUser != null) {
-                val userId = currentUser.uid
-                val userRef = FirebaseDatabase.getInstance().getReference("users").child(userId)
-                userRef.child("online").setValue(false)
-                userRef.child("status").setValue("offline")
-            }
+        findViewById<View>(R.id.ll_log_out).setOnClickListener { logOut() }
+    }
 
-            FirebaseAuth.getInstance().signOut()
+    // Offline must be written BEFORE signing out: once signed out, the database rules block the write.
+    // If there's no internet the write can't finish, so we give it 3 seconds at most.
+    private fun logOut() {
+        if (loggingOut) return
+        loggingOut = true
 
-            val intent = Intent(this, LoginActivity::class.java)
-            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            startActivity(intent)
+        val user = FirebaseAuth.getInstance().currentUser
+        if (user == null) {
+            finishLogOut()
+            return
         }
+
+        val offline = mapOf("online" to false, "lastSeen" to ServerValue.TIMESTAMP)
+        Session.usersRef().child(user.uid).updateChildren(offline).addOnCompleteListener { finishLogOut() }
+        Handler(Looper.getMainLooper()).postDelayed({ finishLogOut() }, 3000)
+    }
+
+    private var finished = false
+
+    private fun finishLogOut() {
+        if (finished) return
+        finished = true
+        FirebaseAuth.getInstance().signOut()
+        Session.openFresh(this, LoginActivity::class.java)
     }
 
     private fun openTab(screen: Class<*>) {

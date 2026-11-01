@@ -423,5 +423,30 @@
     <string name="area_gulshan">Gulshan</string>
     <string name="area_saddar">Saddar</string>
 
+    <!-- Authentication messages -->
+    <string name="error_generic">Something went wrong. Please try again.</string>
+    <string name="error_no_internet">No internet connection. Check your network and try again.</string>
+    <string name="error_save_profile">Couldn’t save your profile. Please try again.</string>
+    <string name="login_error_empty">Enter your email and password.</string>
+    <string name="login_error_wrong">Incorrect email or password. New here? Tap “Create new account”.</string>
+    <string name="login_error_no_account">This account doesn’t exist or has been disabled.</string>
+    <string name="login_error_too_many">Too many attempts. Wait a minute and try again.</string>
+    <string name="login_reset_need_email">Type your email above first, then tap “Forgot password?”.</string>
+    <string name="login_reset_sent">If an account exists for %1$s, a password reset link is on its way.</string>
+    <string name="signup_error_name">Enter your first and last name.</string>
+    <string name="signup_error_birthday">Choose your birthday.</string>
+    <string name="signup_error_email">Enter a valid email address.</string>
+    <string name="signup_error_email_taken">This email is already registered. Log in instead.</string>
+    <string name="signup_error_password_short">Password must be at least 6 characters.</string>
+    <string name="signup_error_terms">Please agree to the Terms and Privacy Policy.</string>
+    <string name="signup_success">Account created! Now set up your profile.</string>
+    <string name="password_strength_weak">Weak</string>
+    <string name="password_strength_strong">Strong</string>
+    <string name="edit_setup_prompt">Choose a username and write a short bio to finish setting up.</string>
+    <string name="edit_error_name">Enter your name.</string>
+    <string name="edit_error_username_format">Username must be 3–20 characters: letters, numbers, dots or underscores.</string>
+    <string name="edit_error_username_taken">That username is already taken. Try another one.</string>
+    <string name="edit_error_bio">Write a short bio to finish setting up.</string>
+
 
 </resources>

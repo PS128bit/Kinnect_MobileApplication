@@ -1,14 +1,14 @@
 package com.teamsupernova.i230853_i230707
 
-import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.text.method.HideReturnsTransformationMethod
 import android.text.method.PasswordTransformationMethod
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
-import android.widget.RelativeLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -16,193 +16,174 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 02 · Log in
-  Recent login card shows the last account that signed in on the device (name, email, and avatar initials).
-  Tapping it pre-fills the email.
+  Email + password sign in with Firebase Auth. Recent login card shows the last account on this device.
  */
 class LoginActivity : AppCompatActivity() {
 
     private lateinit var auth: FirebaseAuth
+    private lateinit var prefs: SharedPreferences
+    private lateinit var etEmail: EditText
+    private lateinit var etPassword: EditText
+    private lateinit var btnLogIn: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_login)
 
-        auth = FirebaseAuth.getInstance()
-
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
 
-        val etEmail = findViewById<EditText>(R.id.et_email)
-        val etPassword = findViewById<EditText>(R.id.et_password)
-        val ivShowPassword = findViewById<ImageView>(R.id.iv_show_password)
-        val tvRecentName = findViewById<TextView>(R.id.tv_recent_name)
-        val tvRecentTap = findViewById<TextView>(R.id.tv_recent_tap)
-        val tvRecentAvatar = findViewById<TextView>(R.id.tv_recent_avatar)
-        val rlRecentLogin = findViewById<RelativeLayout>(R.id.rl_recent_login)
+        auth = FirebaseAuth.getInstance()
+        prefs = getSharedPreferences(Session.PREFS, MODE_PRIVATE)
+        etEmail = findViewById(R.id.et_email)
+        etPassword = findViewById(R.id.et_password)
+        btnLogIn = findViewById(R.id.btn_log_in)
 
-        // Show/Hide password toggle
+        // The design's sample email becomes a grey hint, so both boxes start empty
+        etEmail.hint = etEmail.text.toString()
+        etEmail.setText("")
+        etPassword.setText("")
+
+        showRecentLogin()
+
+        // Eye icon shows / hides the password
         var isPasswordVisible = false
-        ivShowPassword.setOnClickListener {
+        findViewById<ImageView>(R.id.iv_show_password).setOnClickListener {
             isPasswordVisible = !isPasswordVisible
-            if (isPasswordVisible) {
-                etPassword.transformationMethod = HideReturnsTransformationMethod.getInstance()
+            etPassword.transformationMethod = if (isPasswordVisible) {
+                HideReturnsTransformationMethod.getInstance()
             } else {
-                etPassword.transformationMethod = PasswordTransformationMethod.getInstance()
+                PasswordTransformationMethod.getInstance()
             }
             etPassword.setSelection(etPassword.text.length)
         }
 
-        // Load last logged-in account from SharedPreferences and display on Recent Login card
-        val prefs = getSharedPreferences("KinnectPrefs", MODE_PRIVATE)
-        val lastEmail = prefs.getString("last_login_email", null)
-        val lastName = prefs.getString("last_login_name", null)
+        btnLogIn.setOnClickListener { logIn() }
 
-        if (!lastName.isNullOrEmpty()) {
-            tvRecentName.text = lastName
-            if (!lastEmail.isNullOrEmpty()) {
-                tvRecentTap.text = lastEmail
-                etEmail.setText(lastEmail)
-            }
-            val parts = lastName.split(" ")
-            val initials = if (parts.size >= 2) {
-                "${parts[0].take(1)}${parts[1].take(1)}".uppercase()
-            } else {
-                lastName.take(2).uppercase()
-            }
-            tvRecentAvatar.text = initials
-        } else if (!lastEmail.isNullOrEmpty()) {
-            tvRecentName.text = lastEmail
-            etEmail.setText(lastEmail)
-            tvRecentAvatar.text = lastEmail.take(2).uppercase()
-        }
+        findViewById<TextView>(R.id.tv_forgot_password).setOnClickListener { sendPasswordReset() }
 
-        // Tapping recent login card pre-fills email
-        rlRecentLogin.setOnClickListener {
-            if (!lastEmail.isNullOrEmpty()) {
-                etEmail.setText(lastEmail)
-                etPassword.requestFocus()
-                Toast.makeText(this, "Pre-filled with $lastEmail", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "No recent account found. You need to sign in first.", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        // "Log in" -> Check database dataset for name/email and verify password against dataset
-        findViewById<Button>(R.id.btn_log_in).setOnClickListener {
-            val input = etEmail.text.toString().trim()
-            val password = etPassword.text.toString().trim()
-
-            if (input.isEmpty() || password.isEmpty()) {
-                Toast.makeText(this, "You need to sign in first by entering your name/email and password", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-
-            val usersRef = FirebaseDatabase.getInstance().getReference("users")
-            usersRef.addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    var foundUserKey: String? = null
-                    var foundEmail: String? = null
-                    var foundName: String? = null
-
-                    for (child in snapshot.children) {
-                        val email = child.child("email").getValue(String::class.java) ?: ""
-                        val firstName = child.child("firstName").getValue(String::class.java) ?: ""
-                        val lastName = child.child("lastName").getValue(String::class.java) ?: ""
-                        val username = child.child("username").getValue(String::class.java) ?: ""
-                        val fullName = "$firstName $lastName".trim()
-
-                        if (email.equals(input, ignoreCase = true) ||
-                            firstName.equals(input, ignoreCase = true) ||
-                            lastName.equals(input, ignoreCase = true) ||
-                            username.equals(input, ignoreCase = true) ||
-                            fullName.equals(input, ignoreCase = true)) {
-                            foundUserKey = child.key
-                            foundEmail = email
-                            foundName = fullName
-                            break
-                        }
-                    }
-
-                    if (foundUserKey != null && !foundEmail.isNullOrEmpty()) {
-                        val dbPassword = snapshot.child(foundUserKey).child("password").getValue(String::class.java) ?: ""
-
-                        // Verify password against dataset record
-                        if (dbPassword.isNotEmpty() && dbPassword == password) {
-                            usersRef.child(foundUserKey).child("online").setValue(true)
-                            prefs.edit {
-                                putString("last_login_email", foundEmail)
-                                if (!foundName.isNullOrEmpty()) {
-                                    putString("last_login_name", foundName)
-                                }
-                            }
-                            Toast.makeText(this@LoginActivity, "Login successful", Toast.LENGTH_SHORT).show()
-                            openHome()
-                        } else if (dbPassword.isEmpty()) {
-                            auth.signInWithEmailAndPassword(foundEmail, password).addOnCompleteListener { task ->
-                                if (task.isSuccessful) {
-                                    usersRef.child(foundUserKey).child("online").setValue(true)
-                                    prefs.edit {
-                                        putString("last_login_email", foundEmail)
-                                        if (!foundName.isNullOrEmpty()) {
-                                            putString("last_login_name", foundName)
-                                        }
-                                    }
-                                    Toast.makeText(this@LoginActivity, "Login successful", Toast.LENGTH_SHORT).show()
-                                    openHome()
-                                } else {
-                                    Toast.makeText(
-                                        this@LoginActivity,
-                                        "Error: Incorrect password. Please check your credentials and try again.",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
-                        } else {
-                            Toast.makeText(
-                                this@LoginActivity,
-                                "Error: Incorrect password. Please check your credentials and try again.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    } else {
-                        Toast.makeText(
-                            this@LoginActivity,
-                            "Error: No user with that name or email exists in the database. Please sign up first!",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        val intent = Intent(this@LoginActivity, SignupActivity::class.java)
-                        startActivity(intent)
-                    }
-                }
-
-                override fun onCancelled(error: DatabaseError) {
-                    Toast.makeText(this@LoginActivity, "Database error: ${error.message}", Toast.LENGTH_SHORT).show()
-                }
-            })
-        }
-
-        // "Create new account" -> Sign up
         findViewById<Button>(R.id.btn_create_account).setOnClickListener {
             startActivity(Intent(this, SignupActivity::class.java))
         }
     }
 
-    private fun openHome() {
-        val intent = Intent(this, HomeActivity::class.java)
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        startActivity(intent)
-        finish()
+    // Recent login card: last account that signed in on this device. Hidden if there is none.
+    private fun showRecentLogin() {
+        val heading = findViewById<View>(R.id.tv_recent_login)
+        val card = findViewById<View>(R.id.rl_recent_login)
+        val lastEmail = prefs.getString(Session.KEY_LAST_EMAIL, null)
+        val lastName = prefs.getString(Session.KEY_LAST_NAME, null)
+
+        if (lastEmail.isNullOrEmpty()) {
+            heading.visibility = View.GONE
+            card.visibility = View.GONE
+            return
+        }
+
+        val name = if (lastName.isNullOrEmpty()) lastEmail else lastName
+        findViewById<TextView>(R.id.tv_recent_name).text = name
+        findViewById<TextView>(R.id.tv_recent_avatar).text = Session.initialsOf(name)
+        findViewById<View>(R.id.tv_recent_badge).visibility = View.GONE
+
+        // Tap the card → email is filled in, cursor jumps to the password
+        card.setOnClickListener {
+            etEmail.setText(lastEmail)
+            etPassword.requestFocus()
+        }
+
+        // ⋯ button → forget this account on this device
+        findViewById<View>(R.id.iv_recent_more).setOnClickListener {
+            prefs.edit {
+                remove(Session.KEY_LAST_EMAIL)
+                remove(Session.KEY_LAST_NAME)
+            }
+            heading.visibility = View.GONE
+            card.visibility = View.GONE
+        }
+    }
+
+    private fun logIn() {
+        val email = etEmail.text.toString().trim()
+        val password = etPassword.text.toString()
+
+        if (email.isEmpty() || password.isEmpty()) {
+            toast(getString(R.string.login_error_empty))
+            return
+        }
+
+        btnLogIn.isEnabled = false
+        auth.signInWithEmailAndPassword(email, password).addOnCompleteListener(this) { task ->
+            if (task.isSuccessful) {
+                onSignedIn(email)
+            } else {
+                btnLogIn.isEnabled = true
+                toast(getString(errorMessage(task.exception)))
+            }
+        }
+    }
+
+    // Signed in: remember the account for the Recent login card, mark online, then Home or setup
+    private fun onSignedIn(email: String) {
+        val uid = auth.currentUser?.uid ?: return
+        val userRef = Session.usersRef().child(uid)
+
+        userRef.addListenerForSingleValueEvent(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                prefs.edit {
+                    putString(Session.KEY_LAST_EMAIL, email)
+                    putString(Session.KEY_LAST_NAME, Session.displayName(snapshot))
+                }
+                userRef.child("online").setValue(true)
+                Session.openHomeOrSetup(this@LoginActivity, snapshot)
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Session.openFresh(this@LoginActivity, HomeActivity::class.java)
+            }
+        })
+    }
+
+    // "Forgot password?" → Firebase emails a reset link to the typed address
+    private fun sendPasswordReset() {
+        val email = etEmail.text.toString().trim()
+        if (email.isEmpty()) {
+            toast(getString(R.string.login_reset_need_email))
+            return
+        }
+        auth.sendPasswordResetEmail(email).addOnCompleteListener(this) { task ->
+            if (task.isSuccessful) {
+                toast(getString(R.string.login_reset_sent, email))
+            } else {
+                toast(getString(errorMessage(task.exception)))
+            }
+        }
+    }
+
+    // Turns Firebase's error into a message the user understands
+    private fun errorMessage(e: Exception?): Int = when (e) {
+        is FirebaseAuthInvalidUserException -> R.string.login_error_no_account
+        is FirebaseAuthInvalidCredentialsException -> R.string.login_error_wrong
+        is FirebaseNetworkException -> R.string.error_no_internet
+        is FirebaseTooManyRequestsException -> R.string.login_error_too_many
+        else -> R.string.error_generic
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 }
