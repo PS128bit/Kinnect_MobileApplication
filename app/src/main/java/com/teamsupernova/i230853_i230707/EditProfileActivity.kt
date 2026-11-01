@@ -1,12 +1,16 @@
 package com.teamsupernova.i230853_i230707
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.core.view.ViewCompat
@@ -21,7 +25,7 @@ import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 16 · Edit profile
-  Loads and saves the profile. Also the required first-time setup step (unique username + bio) after Sign up.
+  Change profile picture, cover photo, name, unique username and bio. Also the first-time setup step after Sign up.
  */
 class EditProfileActivity : AppCompatActivity() {
 
@@ -34,9 +38,15 @@ class EditProfileActivity : AppCompatActivity() {
     // 3–20 characters: lowercase letters, numbers, dot and underscore
     private val usernamePattern = Regex("^[a-z0-9._]{3,20}$")
 
+    private val db = FirebaseDatabase.getInstance()
     private lateinit var uid: String
     private var isFirstTime = false
     private var oldUsername = ""
+    private var loaded = false
+
+    // New pictures picked on this screen, saved only when the user taps Save
+    private var pendingPhoto: String? = null
+    private var pendingCover: String? = null
 
     private lateinit var etName: EditText
     private lateinit var etUsername: EditText
@@ -46,7 +56,17 @@ class EditProfileActivity : AppCompatActivity() {
     private lateinit var etPhone: EditText
     private lateinit var tvGender: TextView
     private lateinit var tvAvatar: TextView
+    private lateinit var ivAvatar: ImageView
+    private lateinit var ivCover: ImageView
     private lateinit var tvSave: TextView
+
+    // Android's photo picker: no storage permission needed, the user only shares the photo they choose
+    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) usePickedPicture(uri, isCover = false)
+    }
+    private val pickCover = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) usePickedPicture(uri, isCover = true)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,6 +95,8 @@ class EditProfileActivity : AppCompatActivity() {
         etPhone = findViewById(R.id.et_edit_phone)
         tvGender = findViewById(R.id.tv_edit_gender)
         tvAvatar = findViewById(R.id.tv_edit_avatar)
+        ivAvatar = findViewById(R.id.iv_edit_avatar)
+        ivCover = findViewById(R.id.iv_edit_cover)
         tvSave = findViewById(R.id.tv_edit_save)
 
         // Email is the login email, so it can't be edited here
@@ -92,12 +114,19 @@ class EditProfileActivity : AppCompatActivity() {
             finish()
         }
 
+        // "Edit" links and the pictures themselves open the photo picker
+        val imagesOnly = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        findViewById<View>(R.id.tv_picture_edit).setOnClickListener { pickPhoto.launch(imagesOnly) }
+        findViewById<View>(R.id.rl_edit_avatar).setOnClickListener { pickPhoto.launch(imagesOnly) }
+        findViewById<View>(R.id.tv_cover_edit).setOnClickListener { pickCover.launch(imagesOnly) }
+        findViewById<View>(R.id.rl_edit_cover).setOnClickListener { pickCover.launch(imagesOnly) }
+
         tvSave.setOnClickListener { save() }
 
         loadProfile(user.email ?: "")
     }
 
-    // Fills the form from users/{uid}, replacing the design's sample values
+    // Fills the form from users/{uid} and covers/{uid}, replacing the design's sample values
     private fun loadProfile(email: String) {
         tvSave.isEnabled = false
         for (field in listOf(etName, etUsername, etWebsite, etBio, etPhone)) field.setText("")
@@ -109,6 +138,7 @@ class EditProfileActivity : AppCompatActivity() {
                 val name = Session.displayName(snapshot)
                 etName.setText(name)
                 tvAvatar.text = Session.initialsOf(name)
+                ImageUtils.showPhoto(ivAvatar, snapshot.child("photo").getValue(String::class.java))
 
                 oldUsername = snapshot.child("username").getValue(String::class.java) ?: ""
                 // No username yet → suggest one from the email, e.g. "anas.ktk@mail.com" → "anas.ktk"
@@ -118,14 +148,50 @@ class EditProfileActivity : AppCompatActivity() {
                 etWebsite.setText(snapshot.child("website").getValue(String::class.java) ?: "")
                 etPhone.setText(snapshot.child("phone").getValue(String::class.java) ?: "")
                 tvGender.text = snapshot.child("gender").getValue(String::class.java) ?: ""
+                loaded = true
                 tvSave.isEnabled = true
             }
 
             override fun onCancelled(error: DatabaseError) {
+                loaded = true
                 tvSave.isEnabled = true
                 toast(getString(R.string.error_generic))
             }
         })
+
+        // Cover photos are big, so they live in their own place: covers/{uid}
+        db.getReference("covers").child(uid).addListenerForSingleValueEvent(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val cover = ImageUtils.decode(snapshot.getValue(String::class.java))
+                if (cover != null && pendingCover == null) ivCover.setImageBitmap(cover)
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        })
+    }
+
+    // Shrinks the picked picture on a background thread, then shows it as a preview
+    private fun usePickedPicture(uri: Uri, isCover: Boolean) {
+        tvSave.isEnabled = false
+        Thread {
+            val encoded = if (isCover) {
+                ImageUtils.encode(this, uri, ImageUtils.COVER_SIZE, square = false)
+            } else {
+                ImageUtils.encode(this, uri, ImageUtils.AVATAR_SIZE, square = true)
+            }
+            runOnUiThread {
+                tvSave.isEnabled = loaded
+                if (encoded == null) {
+                    toast(getString(R.string.edit_photo_failed))
+                } else if (isCover) {
+                    pendingCover = encoded
+                    ivCover.setImageBitmap(ImageUtils.decode(encoded))
+                } else {
+                    pendingPhoto = encoded
+                    ImageUtils.showPhoto(ivAvatar, encoded)
+                }
+            }
+        }.start()
     }
 
     private fun suggestUsername(email: String): String =
@@ -158,7 +224,7 @@ class EditProfileActivity : AppCompatActivity() {
     // usernames/{username} = uid. The transaction only succeeds if nobody else owns that username,
     // so two people can never end up with the same one.
     private fun claimUsername(name: String, username: String, bio: String) {
-        val usernamesRef = FirebaseDatabase.getInstance().getReference("usernames")
+        val usernamesRef = db.getReference("usernames")
         usernamesRef.child(username).runTransaction(object : Transaction.Handler {
             override fun doTransaction(current: MutableData): Transaction.Result {
                 val owner = current.getValue(String::class.java)
@@ -182,18 +248,18 @@ class EditProfileActivity : AppCompatActivity() {
     }
 
     private fun saveProfile(name: String, username: String, bio: String) {
-        val firstName = name.substringBefore(" ")
-        val lastName = name.substringAfter(" ", "")
-        val updates = mapOf(
+        val updates = mutableMapOf<String, Any>(
             "name" to name,
             "nameLower" to name.lowercase(),
-            "firstName" to firstName,
-            "lastName" to lastName,
+            "firstName" to name.substringBefore(" "),
+            "lastName" to name.substringAfter(" ", ""),
             "username" to username,
             "bio" to bio,
             "website" to etWebsite.text.toString().trim(),
             "phone" to etPhone.text.toString().trim()
         )
+        // Small profile picture is kept on the user, so lists (search, chats, comments) get it for free
+        pendingPhoto?.let { updates["photo"] = it }
 
         Session.usersRef().child(uid).updateChildren(updates).addOnCompleteListener(this) { task ->
             if (!task.isSuccessful) {
@@ -201,21 +267,32 @@ class EditProfileActivity : AppCompatActivity() {
                 toast(getString(R.string.error_save_profile))
                 return@addOnCompleteListener
             }
-
-            // Keep the Recent login card's name up to date
-            getSharedPreferences(Session.PREFS, MODE_PRIVATE).edit {
-                putString(Session.KEY_LAST_NAME, name)
-            }
-
-            if (isFirstTime) {
-                Session.openFresh(this, HomeActivity::class.java)
+            val cover = pendingCover
+            if (cover == null) {
+                finishSave(name, bio)
             } else {
-                val result = Intent()
-                result.putExtra(EXTRA_NAME, name)
-                result.putExtra(EXTRA_BIO, bio)
-                setResult(RESULT_OK, result)
-                finish()
+                db.getReference("covers").child(uid).setValue(cover).addOnCompleteListener(this) { coverTask ->
+                    if (!coverTask.isSuccessful) toast(getString(R.string.error_save_profile))
+                    finishSave(name, bio)
+                }
             }
+        }
+    }
+
+    private fun finishSave(name: String, bio: String) {
+        // Keep the Recent login card's name up to date
+        getSharedPreferences(Session.PREFS, MODE_PRIVATE).edit {
+            putString(Session.KEY_LAST_NAME, name)
+        }
+
+        if (isFirstTime) {
+            Session.openFresh(this, HomeActivity::class.java)
+        } else {
+            val result = Intent()
+            result.putExtra(EXTRA_NAME, name)
+            result.putExtra(EXTRA_BIO, bio)
+            setResult(RESULT_OK, result)
+            finish()
         }
     }
 

@@ -131,6 +131,18 @@
                         android:textSize="48sp"
                         android:textStyle="bold" />
 
+                    <!-- Real profile picture, laid over the initials once the user has one -->
+                    <ImageView
+                        android:id="@+id/iv_profile_avatar"
+                        android:layout_width="140dp"
+                        android:layout_height="140dp"
+                        android:layout_centerInParent="true"
+                        android:background="@drawable/bg_circle"
+                        android:clipToOutline="true"
+                        android:contentDescription="@string/cd_profile_picture"
+                        android:scaleType="centerCrop"
+                        android:visibility="gone" />
+
                     <!-- Change profile picture: small grey circle with a white ring -->
                     <ImageView
                         android:id="@+id/iv_profile_avatar_camera"
@@ -357,6 +369,7 @@
                         app:tint="@color/text_secondary" />
 
                     <TextView
+                        android:id="@+id/tv_detail_work"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="12dp"
@@ -380,6 +393,7 @@
                         app:tint="@color/text_secondary" />
 
                     <TextView
+                        android:id="@+id/tv_detail_studied"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="12dp"
@@ -403,6 +417,7 @@
                         app:tint="@color/text_secondary" />
 
                     <TextView
+                        android:id="@+id/tv_detail_lives"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="12dp"
@@ -426,6 +441,7 @@
                         app:tint="@color/text_secondary" />
 
                     <TextView
+                        android:id="@+id/tv_detail_joined"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="12dp"
@@ -463,6 +479,7 @@
                 </RelativeLayout>
 
                 <TextView
+                    android:id="@+id/tv_profile_friends_subtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/profile_friends_plain"
@@ -485,19 +502,37 @@
                         android:layout_weight="1"
                         android:orientation="vertical">
 
-                        <TextView
+                        <!-- Photo laid over the initials square once the friend has one -->
+                        <RelativeLayout
                             android:layout_width="match_parent"
-                            android:layout_height="110dp"
-                            android:background="@drawable/bg_rounded_square"
-                            android:backgroundTint="@color/avatar_purple"
-                            android:gravity="center"
-                            android:importantForAccessibility="no"
-                            android:text="@string/initials_lm"
-                            android:textColor="@color/white"
-                            android:textSize="36sp"
-                            android:textStyle="bold" />
+                            android:layout_height="110dp">
+
+                            <TextView
+                                android:id="@+id/tv_friend_1_initials"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_rounded_square"
+                                android:backgroundTint="@color/avatar_purple"
+                                android:gravity="center"
+                                android:importantForAccessibility="no"
+                                android:text="@string/initials_lm"
+                                android:textColor="@color/white"
+                                android:textSize="36sp"
+                                android:textStyle="bold" />
+
+                            <ImageView
+                                android:id="@+id/iv_friend_1_photo"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_rounded_square"
+                                android:clipToOutline="true"
+                                android:importantForAccessibility="no"
+                                android:scaleType="centerCrop"
+                                android:visibility="gone" />
+                        </RelativeLayout>
 
                         <TextView
+                            android:id="@+id/tv_friend_1_name"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
@@ -518,19 +553,37 @@
                         android:layout_weight="1"
                         android:orientation="vertical">
 
-                        <TextView
+                        <!-- Photo laid over the initials square once the friend has one -->
+                        <RelativeLayout
                             android:layout_width="match_parent"
-                            android:layout_height="110dp"
-                            android:background="@drawable/bg_rounded_square"
-                            android:backgroundTint="@color/avatar_maroon"
-                            android:gravity="center"
-                            android:importantForAccessibility="no"
-                            android:text="@string/initials_ak"
-                            android:textColor="@color/white"
-                            android:textSize="36sp"
-                            android:textStyle="bold" />
+                            android:layout_height="110dp">
+
+                            <TextView
+                                android:id="@+id/tv_friend_2_initials"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_rounded_square"
+                                android:backgroundTint="@color/avatar_maroon"
+                                android:gravity="center"
+                                android:importantForAccessibility="no"
+                                android:text="@string/initials_ak"
+                                android:textColor="@color/white"
+                                android:textSize="36sp"
+                                android:textStyle="bold" />
+
+                            <ImageView
+                                android:id="@+id/iv_friend_2_photo"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_rounded_square"
+                                android:clipToOutline="true"
+                                android:importantForAccessibility="no"
+                                android:scaleType="centerCrop"
+                                android:visibility="gone" />
+                        </RelativeLayout>
 
                         <TextView
+                            android:id="@+id/tv_friend_2_name"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
@@ -551,19 +604,37 @@
                         android:layout_weight="1"
                         android:orientation="vertical">
 
-                        <TextView
+                        <!-- Photo laid over the initials square once the friend has one -->
+                        <RelativeLayout
                             android:layout_width="match_parent"
-                            android:layout_height="110dp"
-                            android:background="@drawable/bg_rounded_square"
-                            android:backgroundTint="@color/avatar_green"
-                            android:gravity="center"
-                            android:importantForAccessibility="no"
-                            android:text="@string/initials_of"
-                            android:textColor="@color/white"
-                            android:textSize="36sp"
-                            android:textStyle="bold" />
+                            android:layout_height="110dp">
+
+                            <TextView
+                                android:id="@+id/tv_friend_3_initials"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_rounded_square"
+                                android:backgroundTint="@color/avatar_green"
+                                android:gravity="center"
+                                android:importantForAccessibility="no"
+                                android:text="@string/initials_of"
+                                android:textColor="@color/white"
+                                android:textSize="36sp"
+                                android:textStyle="bold" />
+
+                            <ImageView
+                                android:id="@+id/iv_friend_3_photo"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_rounded_square"
+                                android:clipToOutline="true"
+                                android:importantForAccessibility="no"
+                                android:scaleType="centerCrop"
+                                android:visibility="gone" />
+                        </RelativeLayout>
 
                         <TextView
+                            android:id="@+id/tv_friend_3_name"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"

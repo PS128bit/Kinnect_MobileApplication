@@ -423,6 +423,8 @@
     <string name="area_gulshan">Gulshan</string>
     <string name="area_saddar">Saddar</string>
 
+    <!-- ASSIGNMENT 2: Strings required for functionalities-->
+
     <!-- Authentication messages -->
     <string name="error_generic">Something went wrong. Please try again.</string>
     <string name="error_no_internet">No internet connection. Check your network and try again.</string>
@@ -447,6 +449,18 @@
     <string name="edit_error_username_format">Username must be 3–20 characters: letters, numbers, dots or underscores.</string>
     <string name="edit_error_username_taken">That username is already taken. Try another one.</string>
     <string name="edit_error_bio">Write a short bio to finish setting up.</string>
+
+    <!-- Profile pictures -->
+    <string name="cd_profile_picture">Profile picture</string>
+    <string name="edit_photo_failed">Couldn’t open that photo. Try another one.</string>
+    <string name="profile_updated">Profile updated</string>
+    <string name="profile_joined_format">Joined %1$s</string>
+    <plurals name="friends_count">
+        <item quantity="one">%d friend</item>
+        <item quantity="other">%d friends</item>
+    </plurals>
+
+
 
 
 </resources>

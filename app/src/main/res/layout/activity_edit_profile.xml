@@ -103,21 +103,39 @@
                     android:textStyle="bold" />
             </RelativeLayout>
 
-            <TextView
-                android:id="@+id/tv_edit_avatar"
+            <!-- Profile picture: initials in a teal circle, with the real photo laid on top once there is one -->
+            <RelativeLayout
+                android:id="@+id/rl_edit_avatar"
                 android:layout_width="112dp"
                 android:layout_height="112dp"
                 android:layout_gravity="center_horizontal"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_circle"
-                android:backgroundTint="@color/kinnect_teal"
-                android:gravity="center"
-                android:importantForAccessibility="no"
-                android:includeFontPadding="false"
-                android:text="@string/demo_user_initials"
-                android:textColor="@color/white"
-                android:textSize="36sp"
-                android:textStyle="bold" />
+                android:layout_marginTop="12dp">
+
+                <TextView
+                    android:id="@+id/tv_edit_avatar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_circle"
+                    android:backgroundTint="@color/kinnect_teal"
+                    android:gravity="center"
+                    android:importantForAccessibility="no"
+                    android:includeFontPadding="false"
+                    android:text="@string/demo_user_initials"
+                    android:textColor="@color/white"
+                    android:textSize="36sp"
+                    android:textStyle="bold" />
+
+                <!-- clipToOutline cuts the photo to the circle -->
+                <ImageView
+                    android:id="@+id/iv_edit_avatar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_circle"
+                    android:clipToOutline="true"
+                    android:contentDescription="@string/cd_profile_picture"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+            </RelativeLayout>
 
             <!-- "Cover photo" heading with a teal "Edit" link on the same baseline -->
             <RelativeLayout
@@ -160,6 +178,7 @@
                 android:clipToOutline="true">
 
                 <ImageView
+                    android:id="@+id/iv_edit_cover"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:contentDescription="@string/cd_cover_photo"

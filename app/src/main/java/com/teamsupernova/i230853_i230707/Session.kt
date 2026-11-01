@@ -7,7 +7,7 @@ import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
 
 /*
-  Shared sign-in helpers: the users list, display names, initials and the Home-or-setup decision.
+  Shared helpers: the users list, display names, initials, avatar colours and the Home-or-setup decision.
  */
 object Session {
 
@@ -15,6 +15,12 @@ object Session {
     const val PREFS = "KinnectPrefs"
     const val KEY_LAST_EMAIL = "last_login_email"
     const val KEY_LAST_NAME = "last_login_name"
+
+    // Circle / square colours for people without a photo (same palette as the design)
+    private val avatarColors = intArrayOf(
+        R.color.avatar_purple, R.color.avatar_green, R.color.avatar_indigo, R.color.avatar_maroon,
+        R.color.avatar_brown, R.color.avatar_olive, R.color.avatar_blue
+    )
 
     fun usersRef(): DatabaseReference = FirebaseDatabase.getInstance().getReference("users")
 
@@ -36,6 +42,9 @@ object Session {
             else -> "?"
         }
     }
+
+    // The same person always gets the same colour
+    fun avatarColor(uid: String): Int = avatarColors[Math.floorMod(uid.hashCode(), avatarColors.size)]
 
     // A profile counts as set up once the user has chosen a username
     fun hasFinishedSetup(user: DataSnapshot): Boolean =
