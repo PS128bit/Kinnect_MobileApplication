@@ -190,12 +190,11 @@ class ProfileActivity : AppCompatActivity() {
         Session.usersRef().child(friendUid).addListenerForSingleValueEvent(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val name = Session.displayName(snapshot)
-                val initials = Session.initialsOf(name)
                 tvFriendName.text = name
-                tvInitials.text = initials
+                tvInitials.text = Session.initialsOf(name)
                 tvInitials.backgroundTintList = ColorStateList.valueOf(color)
                 ImageUtils.showPhoto(ivPhoto, snapshot.child("photo").getValue(String::class.java))
-                findViewById<View>(tileIds[index]).setOnClickListener { openFriend(name, initials, color) }
+                findViewById<View>(tileIds[index]).setOnClickListener { openFriend(friendUid) }
             }
 
             override fun onCancelled(error: DatabaseError) {}
@@ -214,12 +213,10 @@ class ProfileActivity : AppCompatActivity() {
         return styled
     }
 
-    // Sends the friend's name, initials and circle colour to Other profile
-    private fun openFriend(name: String, initials: String, color: Int) {
+    // Opens the friend's profile; Other profile loads everything else from their uid
+    private fun openFriend(friendUid: String) {
         val intent = Intent(this, OtherProfileActivity::class.java)
-        intent.putExtra(OtherProfileActivity.EXTRA_NAME, name)
-        intent.putExtra(OtherProfileActivity.EXTRA_INITIALS, initials)
-        intent.putExtra(OtherProfileActivity.EXTRA_AVATAR_COLOR, color)
+        intent.putExtra(OtherProfileActivity.EXTRA_UID, friendUid)
         startActivity(intent)
     }
 

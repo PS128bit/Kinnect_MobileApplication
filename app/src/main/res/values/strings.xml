@@ -460,6 +460,28 @@
         <item quantity="other">%d friends</item>
     </plurals>
 
+    <!-- Search + friend system -->
+    <string name="search_no_people">No people found for “%1$s”.</string>
+    <string name="search_no_recent">No recent searches yet. Type a name or username.</string>
+    <string name="search_sub_friends">Friends</string>
+    <plurals name="mutual_friends">
+        <item quantity="one">%d mutual friend</item>
+        <item quantity="other">%d mutual friends</item>
+    </plurals>
+    <string name="cd_cancel_request">Cancel friend request</string>
+    <string name="cd_respond_request">Respond to friend request</string>
+    <string name="cd_friends">Friends</string>
+    <string name="friend_respond_title">%1$s sent you a friend request</string>
+    <string name="friend_unfriend_title">Unfriend %1$s?</string>
+    <string name="friend_unfriend">Unfriend</string>
+    <string name="other_requested">Requested</string>
+    <string name="other_respond">Respond</string>
+    <string name="other_friends">Friends</string>
+    <string name="other_mutual_count">%1$d mutual</string>
+    <string name="mutual_one">Friends with &lt;b>%1$s&lt;/b></string>
+    <string name="mutual_two">Friends with &lt;b>%1$s&lt;/b> and &lt;b>%2$s&lt;/b></string>
+    <string name="mutual_many">Friends with &lt;b>%1$s&lt;/b>, &lt;b>%2$s&lt;/b> and &lt;b>%3$d others&lt;/b></string>
+
 
 
 
