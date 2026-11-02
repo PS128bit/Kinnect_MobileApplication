@@ -614,5 +614,11 @@
     <!-- Push notifications -->
     <string name="push_channel_messages">Messages</string>
 
+    <!-- Screenshot alert -->
+    <string name="chat_preview_screenshot">Took a screenshot</string>
+    <string name="chat_you_screenshot">You took a screenshot</string>
+    <string name="chat_they_screenshot">%1$s took a screenshot</string>
+    <string name="push_screenshot">Took a screenshot of your chat</string>
+
 
 </resources>

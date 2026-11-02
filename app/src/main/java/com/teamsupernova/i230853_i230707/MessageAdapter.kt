@@ -96,10 +96,17 @@ class MessageAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val row = rows[position]
         if (holder is SystemHolder) {
-            holder.tvText.text = row.message.text
+            holder.tvText.text = systemText(holder.itemView.context, row.message)
             return
         }
         bind(holder as MessageHolder, row)
+    }
+
+    // "You took a screenshot" / "Aisha took a screenshot"
+    private fun systemText(context: android.content.Context, message: Message): String = when {
+        message.text != ChatStore.SYSTEM_SCREENSHOT -> message.text
+        message.senderUid == me -> context.getString(R.string.chat_you_screenshot)
+        else -> context.getString(R.string.chat_they_screenshot, other()?.name?.substringBefore(" ") ?: "")
     }
 
     private fun bind(holder: MessageHolder, row: Row) {

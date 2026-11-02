@@ -42,6 +42,7 @@ import java.util.Locale
   SCREEN 21 · Chat
   A live conversation: text, photos and shared posts. Long-press a message to reply, heart it, copy it,
   or (your own, within 5 minutes) edit or delete it. Header shows "Active now" / last seen.
+  Taking a screenshot here adds "Anas took a screenshot" to the chat and notifies the other person.
   Opened from Chats, Other profile, a story reply or Share.
  */
 class ChatActivity : AppCompatActivity() {
@@ -77,6 +78,11 @@ class ChatActivity : AppCompatActivity() {
     private var cameraPhoto: Uri? = null
 
     private val listeners = mutableListOf<Pair<Query, ValueEventListener>>()
+
+    // Screenshots of this chat: a system message (which also sends them a push notification)
+    private val screenshots = ScreenshotWatcher(this) {
+        ChatStore.send(me, otherUid, ChatStore.TYPE_SYSTEM, ChatStore.SYSTEM_SCREENSHOT)
+    }
 
     private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) sendPhoto(uri)
@@ -397,6 +403,17 @@ class ChatActivity : AppCompatActivity() {
     private fun showKeyboard() {
         etMessage.requestFocus()
         WindowCompat.getInsetsController(window, etMessage).show(WindowInsetsCompat.Type.ime())
+    }
+
+    // Watch for screenshots only while the chat is on screen
+    override fun onStart() {
+        super.onStart()
+        if (::chatId.isInitialized) screenshots.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::chatId.isInitialized) screenshots.stop()
     }
 
     // Opening the chat (and every new message while it's open) marks it read

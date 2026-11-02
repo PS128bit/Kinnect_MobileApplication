@@ -58,6 +58,8 @@ object ChatStore {
     const val TYPE_IMAGE = "image"
     const val TYPE_POST = "post"
     const val TYPE_SYSTEM = "system"
+    // Text of the system message added when someone screenshots the chat
+    const val SYSTEM_SCREENSHOT = "screenshot"
     // Your own messages can be edited or deleted for 5 minutes
     const val CHANGE_WINDOW = 5 * 60 * 1000L
 
@@ -100,9 +102,11 @@ object ChatStore {
         updates["userChats/$other/$chatId/unread"] = ServerValue.increment(1L)
         db.updateChildren(updates)
 
-        // Push notification to their phone
+        // Push notification to their phone ("Took a screenshot of your chat" for screenshots)
         val app = KinnectApp.instance
-        Push.newMessage(app, me, other, ChatListAdapter.previewOf(app, type, text))
+        val body = if (type == TYPE_SYSTEM && text == SYSTEM_SCREENSHOT) app.getString(R.string.push_screenshot)
+        else ChatListAdapter.previewOf(app, type, text)
+        Push.newMessage(app, me, other, body)
         return id
     }
 
