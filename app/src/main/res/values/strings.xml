@@ -523,5 +523,33 @@
     <string name="photos_counter">%1$d / %2$d</string>
     <string name="cd_remove_photo">Remove photo</string>
 
+    <!-- Reactions -->
+    <string name="rp_title">%1$s’s post</string>
+    <string name="reactions_you">You</string>
+    <string name="post_unavailable">This post isn’t available anymore</string>
+    <plurals name="reactions_you_and_others">
+        <item quantity="one">You and %d other</item>
+        <item quantity="other">You and %d others</item>
+    </plurals>
+    <plurals name="comments_count">
+        <item quantity="one">%d comment</item>
+        <item quantity="other">%d comments</item>
+    </plurals>
+
+    <!-- Comments -->
+    <string name="comments_newest">Newest</string>
+    <string name="comments_empty">No comments yet. Be the first to comment.</string>
+    <string name="write_a_comment">Write a comment…</string>
+    <string name="replying_to">Replying to &lt;font color=\"#1C1B19\">&lt;b>%1$s&lt;/b>&lt;/font></string>
+    <string name="comment_take_photo">Take photo</string>
+    <string name="comment_choose_photo">Choose from photos</string>
+    <string name="comment_failed">Couldn’t post your comment. Try again.</string>
+    <string name="comment_delete_title">Delete comment?</string>
+    <string name="comment_photo_only">Sent a photo</string>
+    <plurals name="view_more_replies">
+        <item quantity="one">View %d more reply</item>
+        <item quantity="other">View %d more replies</item>
+    </plurals>
+
 
 </resources>

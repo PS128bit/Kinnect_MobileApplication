@@ -40,12 +40,12 @@
                 app:tint="@color/text_primary" />
 
             <TextView
+                android:id="@+id/tv_rp_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"
                 android:layout_marginStart="8dp"
                 android:layout_toEndOf="@id/iv_post_back"
-                android:text="@string/linas_post"
                 android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -85,17 +85,33 @@
                         android:paddingTop="12dp"
                         android:paddingEnd="16dp">
 
-                        <TextView
+                        <!-- Author's circle, with their photo laid on top when they have one -->
+                        <RelativeLayout
                             android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:background="@drawable/bg_circle"
-                            android:backgroundTint="@color/avatar_purple"
-                            android:gravity="center"
-                            android:importantForAccessibility="no"
-                            android:text="@string/initials_lm"
-                            android:textColor="@color/white"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                            android:layout_height="40dp">
+
+                            <TextView
+                                android:id="@+id/tv_rp_avatar"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_circle"
+                                android:backgroundTint="@color/avatar_purple"
+                                android:gravity="center"
+                                android:importantForAccessibility="no"
+                                android:textColor="@color/white"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <ImageView
+                                android:id="@+id/iv_rp_avatar"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_circle"
+                                android:clipToOutline="true"
+                                android:importantForAccessibility="no"
+                                android:scaleType="centerCrop"
+                                android:visibility="gone" />
+                        </RelativeLayout>
 
                         <LinearLayout
                             android:layout_width="wrap_content"
@@ -104,11 +120,12 @@
                             android:orientation="vertical">
 
                             <TextView
+                                android:id="@+id/tv_rp_author"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="@string/post_author_line"
                                 android:textColor="@color/text_primary"
-                                android:textSize="15sp" />
+                                android:textSize="15sp"
+                                android:textStyle="bold" />
 
                             <LinearLayout
                                 android:layout_width="wrap_content"
@@ -118,9 +135,9 @@
                                 android:orientation="horizontal">
 
                                 <TextView
+                                    android:id="@+id/tv_rp_time"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="@string/post_time_2h"
                                     android:textColor="@color/text_secondary"
                                     android:textSize="13sp" />
 
@@ -136,28 +153,29 @@
                     </LinearLayout>
 
                     <TextView
+                        android:id="@+id/tv_rp_text"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:lineSpacingExtra="2dp"
                         android:paddingStart="16dp"
                         android:paddingEnd="16dp"
-                        android:text="@string/post_text_sunset"
                         android:textColor="@color/text_primary"
                         android:textSize="15sp" />
 
-                    <!-- One large photo -->
+                    <!-- The post's first photo (all photos open from the feed) -->
                     <ImageView
                         android:id="@+id/iv_post_detail_photo"
                         android:layout_width="match_parent"
                         android:layout_height="336dp"
                         android:layout_marginTop="12dp"
                         android:contentDescription="@string/cd_post_photo"
-                        android:scaleType="centerCrop"
-                        android:src="@drawable/img_post_1" />
+                        android:background="@color/feed_band"
+                        android:scaleType="centerCrop" />
 
-                    <!-- Reactions summary -->
+                    <!-- Reactions summary: top 3 reaction faces, who reacted, comment count -->
                     <LinearLayout
+                        android:id="@+id/ll_rp_reactions"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="9dp"
@@ -167,12 +185,14 @@
                         android:paddingEnd="16dp">
 
                         <ImageView
+                            android:id="@+id/iv_rp_react_1"
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:importantForAccessibility="no"
                             android:src="@drawable/react_like" />
 
                         <ImageView
+                            android:id="@+id/iv_rp_react_2"
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:layout_marginStart="-4dp"
@@ -180,6 +200,7 @@
                             android:src="@drawable/react_love" />
 
                         <ImageView
+                            android:id="@+id/iv_rp_react_3"
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:layout_marginStart="-4dp"
@@ -187,19 +208,19 @@
                             android:src="@drawable/react_haha" />
 
                         <TextView
+                            android:id="@+id/tv_rp_reaction_count"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
                             android:maxLines="1"
-                            android:text="@string/post_reacted_by"
                             android:textColor="@color/text_secondary"
                             android:textSize="14sp" />
 
                         <TextView
+                            android:id="@+id/tv_rp_counts"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="@string/count_86_comments"
                             android:textColor="@color/text_secondary"
                             android:textSize="14sp" />
                     </LinearLayout>
@@ -212,13 +233,14 @@
                         android:layout_marginEnd="12dp"
                         android:background="@color/divider" />
 
-                    <!-- Like (teal = you are reacting) / Comment / Share -->
+                    <!-- Like (shows your reaction in its colour) / Comment / Share -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="46dp"
                         android:orientation="horizontal">
 
                         <LinearLayout
+                            android:id="@+id/ll_rp_like"
                             android:layout_width="0dp"
                             android:layout_height="match_parent"
                             android:layout_weight="1"
@@ -226,6 +248,7 @@
                             android:orientation="horizontal">
 
                             <ImageView
+                                android:id="@+id/iv_rp_like"
                                 android:layout_width="21dp"
                                 android:layout_height="21dp"
                                 android:importantForAccessibility="no"
@@ -233,6 +256,7 @@
                                 app:tint="@color/kinnect_teal" />
 
                             <TextView
+                                android:id="@+id/tv_rp_like"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="6dp"
@@ -294,12 +318,14 @@
 
                 <!-- Grey band -->
                 <View
+                    android:id="@+id/v_rp_comment_band"
                     android:layout_width="match_parent"
                     android:layout_height="8dp"
                     android:background="@color/feed_band" />
 
-                <!-- First comment section (white) -->
+                <!-- Most relevant comment (white); hidden when the post has no comments -->
                 <LinearLayout
+                    android:id="@+id/ll_rp_comment"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@color/white"
@@ -338,17 +364,33 @@
                         android:layout_marginTop="12dp"
                         android:orientation="horizontal">
 
-                        <TextView
+                        <!-- Commenter's circle, with their photo on top when they have one -->
+                        <RelativeLayout
                             android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_circle"
-                            android:backgroundTint="@color/avatar_maroon"
-                            android:gravity="center"
-                            android:importantForAccessibility="no"
-                            android:text="@string/initials_ak"
-                            android:textColor="@color/white"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
+                            android:layout_height="32dp">
+
+                            <TextView
+                                android:id="@+id/tv_rp_comment_avatar"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_circle"
+                                android:backgroundTint="@color/avatar_maroon"
+                                android:gravity="center"
+                                android:importantForAccessibility="no"
+                                android:textColor="@color/white"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <ImageView
+                                android:id="@+id/iv_rp_comment_avatar"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:background="@drawable/bg_circle"
+                                android:clipToOutline="true"
+                                android:importantForAccessibility="no"
+                                android:scaleType="centerCrop"
+                                android:visibility="gone" />
+                        </RelativeLayout>
 
                         <LinearLayout
                             android:layout_width="wrap_content"
@@ -363,18 +405,20 @@
                             android:paddingBottom="9dp">
 
                             <TextView
+                                android:id="@+id/tv_rp_comment_name"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="@string/name_aisha_khan"
                                 android:textColor="@color/text_primary"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
 
                             <TextView
+                                android:id="@+id/tv_rp_comment_text"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="@string/comment_aisha_short"
+                                android:maxLines="2"
+                                android:ellipsize="end"
                                 android:textColor="@color/text_primary"
                                 android:textSize="14sp" />
                         </LinearLayout>
@@ -408,7 +452,7 @@
         android:layout_marginStart="14dp"
         android:layout_marginTop="416dp">
 
-        <!-- "Love" tooltip above the selected face -->
+        <!-- Name of your current reaction, moved above its face in code -->
         <TextView
             android:id="@+id/tv_love_tooltip"
             android:layout_width="wrap_content"
@@ -419,7 +463,6 @@
             android:gravity="center"
             android:paddingStart="11dp"
             android:paddingEnd="11dp"
-            android:text="@string/reaction_love"
             android:textColor="@color/white"
             android:textSize="12sp"
             android:textStyle="bold" />

@@ -10,14 +10,17 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 
 /*
-  Home feed rows (item_post): author, time, text, the photo grid with "+N", and Like / Comment / Share.
+  Home feed rows (item_post): author, time, text, the photo grid with "+N", reaction / comment counts,
+  and Like (tap = Reaction picker, long press = quick Like) / Comment / Share.
  */
 class PostAdapter(
     private val posts: List<Post>,
+    private val me: String,
     private val personOf: (String) -> Person?,
     private val onOpenAuthor: (String) -> Unit,
     private val onOpenPhotos: (Post, Int) -> Unit,
     private val onLike: (Post) -> Unit,
+    private val onQuickLike: (Post) -> Unit,
     private val onComment: (Post) -> Unit,
     private val onShare: (Post) -> Unit,
     private val onMore: (Post) -> Unit,
@@ -46,6 +49,16 @@ class PostAdapter(
         val vDim: View = view.findViewById(R.id.v_post_photos_dim)
         val tvMore: TextView = view.findViewById(R.id.tv_post_more_photos)
         val llReactions: View = view.findViewById(R.id.ll_post_reactions)
+        val reactionIcons: List<ImageView> = listOf(
+            view.findViewById(R.id.iv_post_react_1),
+            view.findViewById(R.id.iv_post_react_2),
+            view.findViewById(R.id.iv_post_react_3)
+        )
+        val tvReactionCount: TextView = view.findViewById(R.id.tv_post_reaction_count)
+        val tvCounts: TextView = view.findViewById(R.id.tv_post_counts)
+        val llLike: View = view.findViewById(R.id.ll_action_like)
+        val ivLike: ImageView = view.findViewById(R.id.iv_action_like)
+        val tvLike: TextView = view.findViewById(R.id.tv_action_like)
 
         // Which post this row shows right now; photos arriving late check it before showing
         var boundPostId: String? = null
@@ -80,14 +93,26 @@ class PostAdapter(
 
         bindPhotos(holder, post)
 
-        // Reaction / comment counts arrive with reactions and comments
-        holder.llReactions.visibility = View.GONE
+        // Reaction badges + "You and 3 others" on the left, "2 comments" on the right
+        val hasCounts = post.reactions.isNotEmpty() || post.commentCount > 0
+        holder.llReactions.visibility = if (hasCounts) View.VISIBLE else View.GONE
+        Reactions.bindSummary(holder.reactionIcons, holder.tvReactionCount, post.reactions, me)
+        holder.tvCounts.text = if (post.commentCount > 0) {
+            context.resources.getQuantityString(R.plurals.comments_count, post.commentCount, post.commentCount)
+        } else ""
+
+        // Like button shows your own reaction
+        Reactions.bindLikeButton(holder.ivLike, holder.tvLike, post.reactions[me])
 
         val openAuthor = View.OnClickListener { onOpenAuthor(post.authorUid) }
         holder.tvAvatar.setOnClickListener(openAuthor)
         holder.ivAvatar.setOnClickListener(openAuthor)
         holder.tvAuthor.setOnClickListener(openAuthor)
-        holder.itemView.findViewById<View>(R.id.ll_action_like).setOnClickListener { onLike(post) }
+        holder.llLike.setOnClickListener { onLike(post) }
+        holder.llLike.setOnLongClickListener {
+            onQuickLike(post)
+            true
+        }
         holder.itemView.findViewById<View>(R.id.ll_action_comment).setOnClickListener { onComment(post) }
         holder.itemView.findViewById<View>(R.id.ll_action_share).setOnClickListener { onShare(post) }
         holder.itemView.findViewById<View>(R.id.iv_post_more).setOnClickListener { onMore(post) }

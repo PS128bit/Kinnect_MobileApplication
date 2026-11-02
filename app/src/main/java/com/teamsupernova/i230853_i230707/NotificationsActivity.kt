@@ -76,7 +76,7 @@ class NotificationsActivity : AppCompatActivity() {
         adapter = NotificationAdapter(
             rows,
             isPendingRequest = { uid -> uid in tracker.received },
-            onOpen = { notice -> openProfile(notice.fromUid) },
+            onOpen = { notice -> openNotice(notice) },
             onConfirm = { notice -> Friends.accept(me, notice.fromUid) },
             onDelete = { notice -> Friends.decline(me, notice.fromUid) },
             onMore = { notice -> confirmRemove(notice) }
@@ -200,6 +200,22 @@ class NotificationsActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    // Notifications about a post open its comments; friend notifications open the person's profile
+    private fun openNotice(notice: Notice) {
+        val postTypes = listOf(
+            NotificationStore.REACTION, NotificationStore.COMMENT,
+            NotificationStore.REPLY, NotificationStore.COMMENT_LIKE
+        )
+        val postId = notice.refId
+        if (postId != null && notice.type in postTypes) {
+            val comments = Intent(this, CommentsActivity::class.java)
+            comments.putExtra(Post.EXTRA_POST_ID, postId)
+            startActivity(comments)
+        } else {
+            openProfile(notice.fromUid)
+        }
     }
 
     private fun openProfile(uid: String) {

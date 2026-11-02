@@ -7,7 +7,8 @@ import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
 
 /*
-  posts/{id}: authorUid, text, textColor, imageCount, timestamp.
+  posts/{id}: authorUid, text, textColor, imageCount, timestamp,
+  reactions/{uid} = "like" | "love" | "haha" | "wow" | "sad" | "angry", commentCount.
   The photos are kept separately in postImages/{id}/{0..n}, so loading the feed doesn't download every photo.
  */
 data class Post(
@@ -16,7 +17,10 @@ data class Post(
     val text: String,
     val textColor: Int?,
     val imageCount: Int,
-    val timestamp: Long
+    val timestamp: Long,
+    // Who reacted and with what: uid -> reaction type
+    val reactions: Map<String, String> = emptyMap(),
+    val commentCount: Int = 0
 ) {
     companion object {
         // Key other screens use to receive a post id (Comments, Reaction picker, Post photos)
@@ -31,7 +35,12 @@ data class Post(
                 text = snapshot.child("text").getValue(String::class.java) ?: "",
                 textColor = snapshot.child("textColor").getValue(Long::class.java)?.toInt(),
                 imageCount = snapshot.child("imageCount").getValue(Int::class.java) ?: 0,
-                timestamp = snapshot.child("timestamp").getValue(Long::class.java) ?: 0L
+                timestamp = snapshot.child("timestamp").getValue(Long::class.java) ?: 0L,
+                reactions = snapshot.child("reactions").children.mapNotNull { child ->
+                    val type = child.getValue(String::class.java)
+                    if (child.key != null && type in Reactions.TYPES) child.key!! to type!! else null
+                }.toMap(),
+                commentCount = snapshot.child("commentCount").getValue(Int::class.java) ?: 0
             )
         }
     }

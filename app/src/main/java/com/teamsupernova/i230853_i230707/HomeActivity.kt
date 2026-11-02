@@ -76,10 +76,12 @@ class HomeActivity : AppCompatActivity() {
         top = layoutInflater.inflate(R.layout.home_feed_top, feed, false)
         postAdapter = PostAdapter(
             posts,
+            me,
             personOf = { uid -> people[uid] },
             onOpenAuthor = { uid -> openProfile(uid) },
             onOpenPhotos = { post, index -> openPhotos(post, index) },
             onLike = { post -> openWithPost(ReactionPickerActivity::class.java, post) },
+            onQuickLike = { post -> Reactions.toggleLike(post, me) },
             onComment = { post -> openWithPost(CommentsActivity::class.java, post) },
             onShare = { Toast.makeText(this, R.string.post_share_soon, Toast.LENGTH_SHORT).show() },
             onMore = { post -> showPostOptions(post) },
@@ -186,7 +188,10 @@ class HomeActivity : AppCompatActivity() {
             .setTitle(R.string.post_delete_title)
             .setPositiveButton(R.string.delete) { _, _ ->
                 db.reference.updateChildren(
-                    mapOf<String, Any?>("posts/${post.id}" to null, "postImages/${post.id}" to null)
+                    mapOf<String, Any?>(
+                        "posts/${post.id}" to null, "postImages/${post.id}" to null,
+                        "comments/${post.id}" to null, "commentImages/${post.id}" to null
+                    )
                 )
             }
             .setNegativeButton(R.string.cancel, null)
