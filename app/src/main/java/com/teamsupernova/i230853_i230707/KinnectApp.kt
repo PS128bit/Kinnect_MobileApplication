@@ -7,13 +7,17 @@ import android.os.Bundle
 /*
   The app itself (android:name in the manifest). Counts the screens on display, so you're online
   while any Kinnect screen is open and offline as soon as the app goes to the background.
-  Also sets up the notification channel for push notifications.
+  Also sets up the notification channel for push notifications and watches for incoming calls.
  */
 class KinnectApp : Application() {
 
     companion object {
         // For code that has no screen of its own (sending pushes)
         lateinit var instance: KinnectApp
+            private set
+
+        // true while any Kinnect screen is open
+        var isVisible = false
             private set
     }
 
@@ -25,11 +29,21 @@ class KinnectApp : Application() {
         Push.createChannel(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
-                if (startedScreens++ == 0) Presence.appVisible()
+                if (startedScreens++ == 0) {
+                    isVisible = true
+                    Presence.appVisible()
+                    // Incoming calls open their screen straight away while the app is open
+                    CallWatcher.start(this@KinnectApp)
+                }
             }
 
             override fun onActivityStopped(activity: Activity) {
-                if (--startedScreens == 0) Presence.appHidden()
+                if (--startedScreens == 0) {
+                    isVisible = false
+                    Presence.appHidden()
+                    // In the background, calls arrive as push notifications instead
+                    CallWatcher.stop()
+                }
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}

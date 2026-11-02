@@ -31,6 +31,10 @@ class KinnectMessagingService : FirebaseMessagingService() {
         val from = data[Push.KEY_FROM] ?: return
         val me = FirebaseAuth.getInstance().currentUser?.uid ?: return
         val chatId = ChatStore.chatId(me, from)
+        if (data[Push.KEY_TYPE] == CallStore.PUSH_TYPE_CALL) {
+            showCall(data, data[CallStore.KEY_CALL_ID] ?: return)
+            return
+        }
         if (ChatActivity.openChatId == chatId) return
 
         val chat = Intent(this, ChatActivity::class.java).putExtra(ChatActivity.EXTRA_UID, from)
@@ -51,12 +55,40 @@ class KinnectMessagingService : FirebaseMessagingService() {
             .setContentIntent(open)
             .build()
 
-        // Android 13+: only when the user allowed notifications
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED ||
-            android.os.Build.VERSION.SDK_INT < 33
+        // One notification per chat: a newer message replaces the older one
+        notify(chatId.hashCode(), notification)
+    }
+
+    // Incoming call while the app is in the background: tapping it opens the Incoming call screen.
+    // (With the app open, CallWatcher opens that screen itself.)
+    private fun showCall(data: Map<String, String>, callId: String) {
+        if (KinnectApp.isVisible) return
+        val incoming = Intent(this, IncomingCallActivity::class.java)
+            .putExtra(IncomingCallActivity.EXTRA_CALL_ID, callId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val open = PendingIntent.getActivity(this, callId.hashCode(), incoming,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(this, Push.CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_call)
+            .setColor(ContextCompat.getColor(this, R.color.kinnect_teal))
+            .setContentTitle(data[Push.KEY_TITLE])
+            .setContentText(data[Push.KEY_BODY])
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setAutoCancel(true)
+            .setTimeoutAfter(30_000)
+            .setContentIntent(open)
+            .build()
+        notify(callId.hashCode(), notification)
+    }
+
+    // Android 13+: only when the user allowed notifications
+    @SuppressLint("MissingPermission")
+    private fun notify(id: Int, notification: android.app.Notification) {
+        if (android.os.Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         ) {
-            // One notification per chat: a newer message replaces the older one
-            NotificationManagerCompat.from(this).notify(chatId.hashCode(), notification)
+            NotificationManagerCompat.from(this).notify(id, notification)
         }
     }
 }

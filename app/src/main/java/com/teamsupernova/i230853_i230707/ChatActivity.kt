@@ -1,8 +1,10 @@
 package com.teamsupernova.i230853_i230707
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
@@ -43,6 +45,7 @@ import java.util.Locale
   A live conversation: text, photos and shared posts. Long-press a message to reply, heart it, copy it,
   or (your own, within 5 minutes) edit or delete it. Header shows "Active now" / last seen.
   Taking a screenshot here adds "Anas took a screenshot" to the chat and notifies the other person.
+  The phone and video icons start Agora calls; finished calls show up here as "Voice call · 02:31".
   Opened from Chats, Other profile, a story reply or Share.
  */
 class ChatActivity : AppCompatActivity() {
@@ -84,6 +87,13 @@ class ChatActivity : AppCompatActivity() {
         ChatStore.send(me, otherUid, ChatStore.TYPE_SYSTEM, ChatStore.SYSTEM_SCREENSHOT)
     }
 
+    // Which kind of call is waiting for the permission answer
+    private var pendingVideoCall = false
+    private val askCallPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (hasCallPermissions(pendingVideoCall)) placeCall(pendingVideoCall)
+        else Toast.makeText(this, R.string.call_need_permissions, Toast.LENGTH_SHORT).show()
+    }
+
     private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) sendPhoto(uri)
     }
@@ -117,18 +127,9 @@ class ChatActivity : AppCompatActivity() {
         // Back arrow: return to Chats (or wherever we came from)
         findViewById<View>(R.id.iv_chat_back).setOnClickListener { finish() }
 
-        // Phone icon: voice call screen
-        findViewById<View>(R.id.iv_chat_call).setOnClickListener {
-            val name = other?.name ?: ""
-            val call = Intent(this, VoiceCallActivity::class.java)
-            call.putExtra(VoiceCallActivity.EXTRA_NAME, name)
-            call.putExtra(VoiceCallActivity.EXTRA_INITIALS, Session.initialsOf(name))
-            call.putExtra(VoiceCallActivity.EXTRA_AVATAR_COLOR, ContextCompat.getColor(this, Session.avatarColor(otherUid)))
-            startActivity(call)
-        }
-        findViewById<View>(R.id.iv_chat_video).setOnClickListener {
-            Toast.makeText(this, R.string.create_option_unavailable, Toast.LENGTH_SHORT).show()
-        }
+        // Phone / video icons: start a call (microphone, and camera for video, are asked for first)
+        findViewById<View>(R.id.iv_chat_call).setOnClickListener { startCall(video = false) }
+        findViewById<View>(R.id.iv_chat_video).setOnClickListener { startCall(video = true) }
         // Info: their profile
         findViewById<View>(R.id.iv_chat_info).setOnClickListener {
             val profile = Intent(this, OtherProfileActivity::class.java)
@@ -327,9 +328,31 @@ class ChatActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun callPermissions(video: Boolean): Array<String> =
+        if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        else arrayOf(Manifest.permission.RECORD_AUDIO)
+
+    private fun hasCallPermissions(video: Boolean) = callPermissions(video).all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun startCall(video: Boolean) {
+        pendingVideoCall = video
+        if (hasCallPermissions(video)) placeCall(video) else askCallPermissions.launch(callPermissions(video))
+    }
+
+    // Creates the call (it rings on their side) and opens the call screen
+    private fun placeCall(video: Boolean) {
+        val callId = CallStore.start(this, me, otherUid, video) ?: return
+        val screen = if (video) VideoCallActivity::class.java else VoiceCallActivity::class.java
+        val call = Intent(this, screen)
+        call.putExtra(VoiceCallActivity.EXTRA_CALL_ID, callId)
+        startActivity(call)
+    }
+
     // Long press: Reply, Heart, Copy, and Edit / Delete for your own messages in their first 5 minutes
     private fun showOptions(message: Message) {
-        if (message.deleted || message.type == ChatStore.TYPE_SYSTEM) return
+        if (message.deleted || message.type == ChatStore.TYPE_SYSTEM || message.type == ChatStore.TYPE_CALL) return
         val labels = mutableListOf<String>()
         val actions = mutableListOf<() -> Unit>()
         labels.add(getString(R.string.action_reply)); actions.add { startReply(message) }

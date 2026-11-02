@@ -76,7 +76,7 @@ class MessageAdapter(
     override fun getItemViewType(position: Int): Int {
         val message = rows[position].message
         return when {
-            message.type == ChatStore.TYPE_SYSTEM -> TYPE_SYSTEM
+            message.type == ChatStore.TYPE_SYSTEM || message.type == ChatStore.TYPE_CALL -> TYPE_SYSTEM
             message.senderUid == me -> TYPE_OUT
             else -> TYPE_IN
         }
@@ -104,6 +104,7 @@ class MessageAdapter(
 
     // "You took a screenshot" / "Aisha took a screenshot"
     private fun systemText(context: android.content.Context, message: Message): String = when {
+        message.type == ChatStore.TYPE_CALL -> CallStore.describe(context, message.text)
         message.text != ChatStore.SYSTEM_SCREENSHOT -> message.text
         message.senderUid == me -> context.getString(R.string.chat_you_screenshot)
         else -> context.getString(R.string.chat_they_screenshot, other()?.name?.substringBefore(" ") ?: "")

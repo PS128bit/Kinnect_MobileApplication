@@ -78,6 +78,7 @@ class ChatListAdapter(
         fun previewOf(context: android.content.Context, type: String, text: String): String = when (type) {
             ChatStore.TYPE_IMAGE -> context.getString(R.string.chat_preview_photo)
             ChatStore.TYPE_POST -> context.getString(R.string.chat_preview_post)
+            ChatStore.TYPE_CALL -> CallStore.describe(context, text)
             ChatStore.TYPE_SYSTEM ->
                 if (text == ChatStore.SYSTEM_SCREENSHOT) context.getString(R.string.chat_preview_screenshot) else text
             "deleted" -> context.getString(R.string.chat_deleted)

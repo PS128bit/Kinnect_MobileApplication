@@ -58,6 +58,8 @@ object ChatStore {
     const val TYPE_IMAGE = "image"
     const val TYPE_POST = "post"
     const val TYPE_SYSTEM = "system"
+    // A finished call: text = "voice:ended:151" (kind:status:seconds)
+    const val TYPE_CALL = "call"
     // Text of the system message added when someone screenshots the chat
     const val SYSTEM_SCREENSHOT = "screenshot"
     // Your own messages can be edited or deleted for 5 minutes
@@ -102,7 +104,9 @@ object ChatStore {
         updates["userChats/$other/$chatId/unread"] = ServerValue.increment(1L)
         db.updateChildren(updates)
 
-        // Push notification to their phone ("Took a screenshot of your chat" for screenshots)
+        // Push notification to their phone ("Took a screenshot of your chat" for screenshots).
+        // Calls already rang their phone, so the call line in the chat doesn't send another one.
+        if (type == TYPE_CALL) return id
         val app = KinnectApp.instance
         val body = if (type == TYPE_SYSTEM && text == SYSTEM_SCREENSHOT) app.getString(R.string.push_screenshot)
         else ChatListAdapter.previewOf(app, type, text)
@@ -111,7 +115,7 @@ object ChatStore {
     }
 
     fun canChange(message: Message, me: String): Boolean =
-        message.senderUid == me && !message.deleted && message.type != TYPE_SYSTEM &&
+        message.senderUid == me && !message.deleted && message.type != TYPE_SYSTEM && message.type != TYPE_CALL &&
             System.currentTimeMillis() - message.timestamp < CHANGE_WINDOW
 
     // New text + "Edited"; the chat lists change too when it was the last message

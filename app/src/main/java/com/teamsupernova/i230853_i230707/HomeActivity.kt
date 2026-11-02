@@ -84,6 +84,8 @@ class HomeActivity : AppCompatActivity() {
 
         // Push notifications: this phone's token on your user; Android 13+ asks for permission once
         Push.saveToken()
+        // Just logged in: start watching for incoming calls (does nothing if already watching)
+        CallWatcher.start(this)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
