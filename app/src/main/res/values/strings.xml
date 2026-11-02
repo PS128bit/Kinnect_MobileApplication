@@ -482,6 +482,30 @@
     <string name="mutual_two">Friends with &lt;b>%1$s&lt;/b> and &lt;b>%2$s&lt;/b></string>
     <string name="mutual_many">Friends with &lt;b>%1$s&lt;/b>, &lt;b>%2$s&lt;/b> and &lt;b>%3$d others&lt;/b></string>
 
+    <!-- Friends tab + Notifications -->
+    <string name="ago_now">now</string>
+    <string name="ago_minutes">%1$dm</string>
+    <string name="ago_hours">%1$dh</string>
+    <string name="ago_days">%1$dd</string>
+    <string name="ago_weeks">%1$dw</string>
+    <string name="friends_no_requests">No new friend requests.</string>
+    <string name="friends_no_suggestions">No suggestions right now.</string>
+    <string name="friends_none_yet">You haven’t added any friends yet.</string>
+    <string name="see_less">See less</string>
+    <string name="friend_remove">Remove</string>
+    <string name="notif_empty">No notifications yet.</string>
+    <string name="notif_someone">Someone</string>
+    <string name="notif_remove">Remove this notification?</string>
+    <string name="notif_friend_request">&lt;b>%1$s&lt;/b> sent you a friend request.</string>
+    <string name="notif_friend_accepted">&lt;b>%1$s&lt;/b> accepted your friend request.</string>
+    <string name="notif_reaction">&lt;b>%1$s&lt;/b> reacted to your post.</string>
+    <string name="notif_comment">&lt;b>%1$s&lt;/b> commented on your post.</string>
+    <string name="notif_reply">&lt;b>%1$s&lt;/b> replied to your comment.</string>
+    <string name="notif_comment_like">&lt;b>%1$s&lt;/b> liked your comment.</string>
+    <string name="notif_generic">&lt;b>%1$s&lt;/b> interacted with you.</string>
+
+
+
 
 
 

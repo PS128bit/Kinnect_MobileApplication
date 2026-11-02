@@ -11,6 +11,7 @@ import com.google.firebase.database.ValueEventListener
 
 /*
   Friend requests and friendships in the Realtime Database, plus a live view of the signed-in user's lists.
+  Sending and accepting a request also leaves a notification for the other person.
 
   friends/A/B = true            → a and b are friends (saved both ways)
   friendRequests/to/from = time → requests a user has received
@@ -31,7 +32,7 @@ object Friends {
                 "sentRequests/$me/$other" to ServerValue.TIMESTAMP
             )
         )
-        notify(other, me, "friend_request")
+        NotificationStore.send(other, me, NotificationStore.FRIEND_REQUEST)
     }
 
     fun cancelRequest(me: String, other: String) {
@@ -52,7 +53,7 @@ object Friends {
                 "sentRequests/$other/$me" to null
             )
         )
-        notify(other, me, "friend_accepted")
+        NotificationStore.send(other, me, NotificationStore.FRIEND_ACCEPTED)
     }
 
     fun decline(me: String, other: String) {
@@ -69,18 +70,6 @@ object Friends {
             mapOf<String, Any?>(
                 "friends/$me/$other" to null,
                 "friends/$other/$me" to null
-            )
-        )
-    }
-
-    // notifications/{to}/{id}: shown on the Notifications tab
-    private fun notify(to: String, from: String, type: String) {
-        root().child("notifications").child(to).push().setValue(
-            mapOf(
-                "type" to type,
-                "fromUid" to from,
-                "timestamp" to ServerValue.TIMESTAMP,
-                "read" to false
             )
         )
     }
