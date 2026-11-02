@@ -99,6 +99,10 @@ object ChatStore {
         // One more unread message for them
         updates["userChats/$other/$chatId/unread"] = ServerValue.increment(1L)
         db.updateChildren(updates)
+
+        // Push notification to their phone
+        val app = KinnectApp.instance
+        Push.newMessage(app, me, other, ChatListAdapter.previewOf(app, type, text))
         return id
     }
 

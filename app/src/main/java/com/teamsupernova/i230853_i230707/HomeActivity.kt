@@ -1,7 +1,10 @@
 package com.teamsupernova.i230853_i230707
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
@@ -9,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -53,6 +57,9 @@ class HomeActivity : AppCompatActivity() {
 
     private val listeners = mutableListOf<Pair<Query, ValueEventListener>>()
 
+    // Android 13+ notification permission (nothing to do with the answer: pushes just don't show if denied)
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -74,6 +81,14 @@ class HomeActivity : AppCompatActivity() {
 
         // Top tab bar
         TabBar.setup(this, HomeActivity::class.java)
+
+        // Push notifications: this phone's token on your user; Android 13+ asks for permission once
+        Push.saveToken()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
 
         // The feed: composer + stories as the first row (SingleViewAdapter), then the posts (PostAdapter).
         // ConcatAdapter shows the two adapters one after the other in the same RecyclerView.

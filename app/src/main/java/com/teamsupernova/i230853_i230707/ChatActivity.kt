@@ -19,6 +19,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -51,6 +52,9 @@ class ChatActivity : AppCompatActivity() {
         private const val PAGE = 300
         // A time divider when an hour passes between messages
         private const val GAP = 60 * 60 * 1000L
+        // The chat on screen right now: its push notifications aren't shown
+        var openChatId: String? = null
+            private set
     }
 
     private lateinit var me: String
@@ -399,12 +403,17 @@ class ChatActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         onScreen = true
-        if (::chatId.isInitialized) ChatStore.markRead(me, chatId)
+        if (!::chatId.isInitialized) return
+        openChatId = chatId
+        ChatStore.markRead(me, chatId)
+        // Clear this chat's notification if it's still showing
+        NotificationManagerCompat.from(this).cancel(chatId.hashCode())
     }
 
     override fun onPause() {
         super.onPause()
         onScreen = false
+        openChatId = null
     }
 
     // Adds a live listener and remembers it so it can be removed later

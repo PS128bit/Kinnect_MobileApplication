@@ -611,5 +611,8 @@
     <string name="story_reply_text">Replied to your story: %1$s</string>
     <string name="story_reply_sent">Reply sent</string>
 
+    <!-- Push notifications -->
+    <string name="push_channel_messages">Messages</string>
+
 
 </resources>
