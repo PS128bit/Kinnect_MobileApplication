@@ -551,5 +551,32 @@
         <item quantity="other">View %d more replies</item>
     </plurals>
 
+    <!-- Stories -->
+    <string name="camera_hint">Tap for photo, hold for video</string>
+    <string name="camera_need_access">Allow camera access to take stories. You can still pick from your gallery.</string>
+    <string name="camera_unavailable">Camera isn’t available</string>
+    <string name="camera_failed">Couldn’t take the photo</string>
+    <string name="camera_recording">● Recording %1$ds</string>
+    <string name="camera_video_short">Hold the button a little longer to record a video</string>
+    <string name="editor_label_title">Add a label</string>
+    <string name="editor_label_hint">Write something…</string>
+    <string name="editor_done">Done</string>
+    <string name="editor_no_friends">Add some friends first</string>
+    <string name="editor_close_friends_title">Close friends</string>
+    <string name="story_sharing">Sharing your story…</string>
+    <string name="story_share_failed">Couldn’t share your story. Try again.</string>
+    <string name="story_video_too_big">This video is too big. Try a shorter one (up to 8 MB).</string>
+    <string name="story_gone">This story isn’t available anymore</string>
+    <string name="story_reaction_sent">Reaction sent</string>
+    <string name="story_reply_soon">Replies arrive with Chats</string>
+    <string name="your_story_meta_format">%1$s · %2$s</string>
+    <string name="your_story_no_viewers">No one has seen this story yet</string>
+    <string name="your_story_viewers_title">Seen by</string>
+    <string name="your_story_delete_title">Delete this story?</string>
+    <plurals name="your_story_seen_count">
+        <item quantity="one">Seen by %d</item>
+        <item quantity="other">Seen by %d</item>
+    </plurals>
+
 
 </resources>

@@ -28,13 +28,12 @@
         android:background="@drawable/bg_camera_view"
         android:clipToOutline="true">
 
-        <ImageView
-            android:id="@+id/iv_camera_preview"
+        <!-- Live camera picture (CameraX) -->
+        <androidx.camera.view.PreviewView
+            android:id="@+id/pv_camera_preview"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
-            android:src="@drawable/art_camera_view" />
+            android:importantForAccessibility="no" />
 
         <!-- Top corners: brightness (left) and close (right), see-through dark circles -->
         <ImageView
@@ -170,6 +169,28 @@
                     android:background="@drawable/bg_effects_dot" />
             </RelativeLayout>
         </LinearLayout>
+
+        <!-- "Tap for photo, hold for video", the recording timer, or why the camera can't open -->
+        <TextView
+            android:id="@+id/tv_camera_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_above="@id/ll_camera_controls"
+            android:layout_centerHorizontal="true"
+            android:layout_marginStart="24dp"
+            android:layout_marginEnd="24dp"
+            android:layout_marginBottom="14dp"
+            android:background="@drawable/bg_pill"
+            android:backgroundTint="@color/scrim"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="6dp"
+            android:text="@string/camera_hint"
+            android:textColor="@color/white"
+            android:textSize="13sp"
+            android:textStyle="bold" />
     </RelativeLayout>
 
     <!-- Camera modes; STORY is the active one -->

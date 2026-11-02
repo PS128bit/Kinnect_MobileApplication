@@ -34,8 +34,15 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:contentDescription="@string/cd_story_photo"
-            android:scaleType="centerCrop"
-            android:src="@drawable/img_story_1" />
+            android:scaleType="centerCrop" />
+
+        <!-- Video stories play here (hidden for photos) -->
+        <VideoView
+            android:id="@+id/vv_story_video"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_centerInParent="true"
+            android:visibility="gone" />
 
         <!-- Dark fade at the top so the white bars and text stay readable -->
         <View
@@ -43,7 +50,7 @@
             android:layout_height="130dp"
             android:background="@drawable/bg_story_top_fade" />
 
-        <!-- Progress bars: one per story (layout_weight="1" each, 4dp gaps) -->
+        <!-- Progress bars: one per story, added in code (layout_weight="1" each, 4dp gaps) -->
         <LinearLayout
             android:id="@+id/ll_story_progress"
             android:layout_width="match_parent"
@@ -51,54 +58,7 @@
             android:layout_marginStart="10dp"
             android:layout_marginTop="10dp"
             android:layout_marginEnd="10dp"
-            android:orientation="horizontal">
-
-            <!-- Watched -->
-            <View
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="@drawable/bg_pill" />
-
-            <!-- Watched -->
-            <View
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_pill" />
-
-            <!-- Current story: half watched (white half on a dim track) -->
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_pill"
-                android:backgroundTint="@color/story_bar_dim"
-                android:orientation="horizontal">
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_pill" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1" />
-            </LinearLayout>
-
-            <!-- Not watched yet -->
-            <View
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/bg_pill"
-                android:backgroundTint="@color/story_bar_dim" />
-        </LinearLayout>
+            android:orientation="horizontal" />
 
         <!-- Header: avatar, name + time, "..." and close -->
         <RelativeLayout
@@ -119,10 +79,24 @@
                 android:backgroundTint="@color/avatar_green"
                 android:gravity="center"
                 android:importantForAccessibility="no"
-                android:text="@string/initials_of"
                 android:textColor="@color/white"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <!-- Their photo on top of the initials circle (hidden when they have none) -->
+            <ImageView
+                android:id="@+id/iv_story_avatar"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_alignStart="@id/tv_story_avatar"
+                android:layout_alignTop="@id/tv_story_avatar"
+                android:layout_alignEnd="@id/tv_story_avatar"
+                android:layout_alignBottom="@id/tv_story_avatar"
+                android:background="@drawable/bg_circle"
+                android:clipToOutline="true"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
 
             <!-- Close: returns to Home -->
             <ImageView
@@ -161,7 +135,6 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
-                    android:text="@string/name_omar_farooq"
                     android:textColor="@color/white"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -176,7 +149,6 @@
                         android:id="@+id/tv_story_time"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/story_time_5h"
                         android:textColor="@color/white"
                         android:textSize="13sp" />
 
@@ -191,7 +163,7 @@
             </LinearLayout>
         </RelativeLayout>
 
-        <!-- "Karachi nights" sticker: white rounded label, tilted with rotation -->
+        <!-- The story's text label: white rounded box, tilted (hidden when there is none) -->
         <TextView
             android:id="@+id/tv_story_caption"
             android:layout_width="wrap_content"
@@ -204,7 +176,7 @@
             android:paddingEnd="18dp"
             android:paddingBottom="9dp"
             android:rotation="-3"
-            android:text="@string/karachi_nights"
+            android:visibility="gone"
             android:textColor="@color/text_primary"
             android:textSize="21sp"
             android:textStyle="bold" />
@@ -231,6 +203,7 @@
             android:background="@drawable/bg_outline_pill"
             android:hint="@string/send_message"
             android:importantForAutofill="no"
+            android:imeOptions="actionSend"
             android:inputType="textCapSentences"
             android:paddingStart="20dp"
             android:paddingEnd="16dp"

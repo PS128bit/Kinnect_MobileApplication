@@ -1,14 +1,17 @@
 package com.teamsupernova.i230853_i230707
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.ConcatAdapter
@@ -23,7 +26,8 @@ import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 04 · Home
-  Composer + stories, then a live feed of posts from you and your friends, newest first.
+  Composer + live stories (Create story first, then yours and your friends'), then a live feed of posts
+  from you and your friends, newest first.
  */
 class HomeActivity : AppCompatActivity() {
 
@@ -43,6 +47,9 @@ class HomeActivity : AppCompatActivity() {
     // Posts hidden with the X during this visit
     private val hidden = mutableSetOf<String>()
     private lateinit var postAdapter: PostAdapter
+
+    // Active stories you can see, per person (filled from the "stories" node)
+    private var storiesByUser = mapOf<String, List<Story>>()
 
     private val listeners = mutableListOf<Pair<Query, ValueEventListener>>()
 
@@ -91,14 +98,32 @@ class HomeActivity : AppCompatActivity() {
 
         setUpTop()
 
-        // Friends decide whose posts show up, so the feed refreshes when they change
-        tracker = Friends.Tracker(me) { showFeed() }
+        // Friends decide whose posts and stories show up, so both refresh when they change
+        tracker = Friends.Tracker(me) {
+            showFeed()
+            showStories()
+        }
         tracker.start()
 
         // posts: the newest ones, live (ordered by time; needs ".indexOn": "timestamp")
         listen(db.getReference("posts").orderByChild("timestamp").limitToLast(FEED_SIZE)) { snapshot ->
             latestPosts = snapshot.children.mapNotNull { Post.from(it) }
             showFeed()
+        }
+
+        // stories: everyone's, live; only active ones you're allowed to see are kept
+        listen(db.getReference("stories")) { snapshot ->
+            val active = mutableMapOf<String, List<Story>>()
+            for (user in snapshot.children) {
+                val uid = user.key ?: continue
+                val all = user.children.mapNotNull { Story.from(it, uid) }
+                // Your own stories older than 24 hours are deleted for good
+                if (uid == me) all.filter { !it.isActive }.forEach { StoryStore.delete(it) }
+                val visible = all.filter { it.isActive && it.visibleTo(me) }.sortedBy { it.createdAt }
+                if (visible.isNotEmpty()) active[uid] = visible
+            }
+            storiesByUser = active
+            showStories()
         }
     }
 
@@ -112,28 +137,16 @@ class HomeActivity : AppCompatActivity() {
         top.findViewById<View>(R.id.tv_composer_prompt).setOnClickListener(openCreatePost)
         top.findViewById<View>(R.id.iv_composer_photo).setOnClickListener(openCreatePost)
 
-        // Your picture and "What's on your mind, Anas?"
+        // Your picture and "What's on your mind, Anas?" (and your picture on the Create story card)
         listen(Session.usersRef().child(me)) { snapshot ->
             val name = Session.displayName(snapshot)
+            val photo = snapshot.child("photo").getValue(String::class.java)
             top.findViewById<TextView>(R.id.tv_composer_avatar).text = Session.initialsOf(name)
-            ImageUtils.showPhoto(top.findViewById<ImageView>(R.id.iv_composer_avatar),
-                snapshot.child("photo").getValue(String::class.java))
+            ImageUtils.showPhoto(top.findViewById<ImageView>(R.id.iv_composer_avatar), photo)
             top.findViewById<TextView>(R.id.tv_composer_prompt).text =
                 getString(R.string.composer_prompt_name, name.substringBefore(" "))
-        }
-
-        // Story cards -> Story viewer (live stories come with the Stories step)
-        top.findViewById<View>(R.id.rl_story_1).setOnClickListener {
-            openStory(R.string.name_omar_farooq, R.string.initials_of,
-                R.color.avatar_green, R.drawable.img_story_1, true)
-        }
-        top.findViewById<View>(R.id.rl_story_2).setOnClickListener {
-            openStory(R.string.name_sara_iqbal, R.string.initials_si,
-                R.color.avatar_indigo, R.drawable.img_story_2, false)
-        }
-        top.findViewById<View>(R.id.rl_story_3).setOnClickListener {
-            openStory(R.string.name_hamza_ali, R.string.initials_ha,
-                R.color.avatar_brown, R.drawable.img_story_3, false)
+            top.findViewById<TextView>(R.id.tv_create_story_avatar).text = Session.initialsOf(name)
+            ImageUtils.showPhoto(top.findViewById<ImageView>(R.id.iv_create_story_avatar), photo)
         }
 
         // "Create story" card opens the Camera
@@ -228,15 +241,49 @@ class HomeActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    // Opens the Story viewer and passes the story's details with putExtra
-    private fun openStory(name: Int, initials: Int, avatarColor: Int, photo: Int, showCaption: Boolean) {
-        val intent = Intent(this, StoryViewerActivity::class.java)
-        intent.putExtra(StoryViewerActivity.EXTRA_NAME, getString(name))
-        intent.putExtra(StoryViewerActivity.EXTRA_INITIALS, getString(initials))
-        intent.putExtra(StoryViewerActivity.EXTRA_AVATAR_COLOR, avatarColor)
-        intent.putExtra(StoryViewerActivity.EXTRA_PHOTO, photo)
-        intent.putExtra(StoryViewerActivity.EXTRA_SHOW_CAPTION, showCaption)
-        startActivity(intent)
+    // Story cards after "Create story": yours first, then friends with the newest story first
+    private fun showStories() {
+        val owners = storiesByUser.keys
+            .filter { it == me || it in tracker.friends }
+            .sortedWith(compareByDescending<String> { it == me }.thenByDescending { storiesByUser[it]?.last()?.createdAt ?: 0L })
+
+        loadPeople(owners) {
+            val row = top.findViewById<LinearLayout>(R.id.ll_stories)
+            // Keep "Create story" (the first child), rebuild the cards
+            while (row.childCount > 1) row.removeViewAt(1)
+            for (uid in owners) {
+                val newest = storiesByUser[uid]?.lastOrNull() ?: continue
+                row.addView(storyCard(uid, newest, row))
+            }
+        }
+    }
+
+    private fun storyCard(uid: String, newest: Story, row: LinearLayout): View {
+        val card = layoutInflater.inflate(R.layout.item_story_card, row, false)
+        val person = people[uid]
+        val name = person?.name ?: ""
+        card.findViewById<TextView>(R.id.tv_story_card_name).text =
+            if (uid == me) getString(R.string.editor_your_story) else name
+        val tvAvatar = card.findViewById<TextView>(R.id.tv_story_card_avatar)
+        tvAvatar.text = Session.initialsOf(name)
+        tvAvatar.backgroundTintList =
+            ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(uid)))
+        ImageUtils.showPhoto(card.findViewById(R.id.iv_story_card_avatar), person?.photo)
+        val ivPhoto = card.findViewById<ImageView>(R.id.iv_story_card_photo)
+        StoryStore.loadThumb(newest.id) { bitmap -> ivPhoto.setImageBitmap(bitmap) }
+        card.contentDescription = name
+
+        // Your card opens Your story; a friend's opens the Story viewer
+        card.setOnClickListener {
+            if (uid == me) {
+                startActivity(Intent(this, YourStoryActivity::class.java))
+            } else {
+                val intent = Intent(this, StoryViewerActivity::class.java)
+                intent.putExtra(StoryViewerActivity.EXTRA_UID, uid)
+                startActivity(intent)
+            }
+        }
+        return card
     }
 
     // Adds a live listener and remembers it so it can be removed later

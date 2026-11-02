@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One story card on Home (after "Create story"): newest story's picture, avatar in a teal ring, name -->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="104dp"
+    android:layout_height="176dp"
+    android:layout_marginStart="8dp"
+    android:background="@drawable/bg_story_card"
+    android:clipToOutline="true">
+
+    <ImageView
+        android:id="@+id/iv_story_card_photo"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/camera_black"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <!-- Dark fade so the white name is readable -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:layout_alignParentBottom="true"
+        android:background="@drawable/bg_story_scrim" />
+
+    <!-- Avatar inside a teal ring (ring = container background, 4dp padding) -->
+    <RelativeLayout
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="6dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_story_ring"
+        android:padding="4dp">
+
+        <TextView
+            android:id="@+id/tv_story_card_avatar"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_circle"
+            android:backgroundTint="@color/avatar_green"
+            android:gravity="center"
+            android:importantForAccessibility="no"
+            android:textColor="@color/white"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/iv_story_card_avatar"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_circle"
+            android:clipToOutline="true"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+    </RelativeLayout>
+
+    <TextView
+        android:id="@+id/tv_story_card_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="6dp"
+        android:layout_marginBottom="9dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="@color/white"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+</RelativeLayout>
