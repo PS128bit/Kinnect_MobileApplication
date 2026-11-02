@@ -59,7 +59,8 @@ class MenuActivity : AppCompatActivity() {
             return
         }
 
-        val offline = mapOf<String, Any?>("online" to false, "lastSeen" to ServerValue.TIMESTAMP, "fcmToken" to null)        Session.usersRef().child(user.uid).updateChildren(offline).addOnCompleteListener { finishLogOut() }
+        val offline = mapOf<String, Any?>("online" to false, "lastSeen" to ServerValue.TIMESTAMP, "fcmToken" to null)
+        Session.usersRef().child(user.uid).updateChildren(offline).addOnCompleteListener { finishLogOut() }
         Handler(Looper.getMainLooper()).postDelayed({ finishLogOut() }, 3000)
     }
 
