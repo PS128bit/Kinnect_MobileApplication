@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Folders the FileProvider may share: camera photos are saved in the app's cache, under "camera/" -->
+<paths>
+    <cache-path
+        name="camera"
+        path="camera/" />
+</paths>

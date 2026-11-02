@@ -504,9 +504,24 @@
     <string name="notif_comment_like">&lt;b>%1$s&lt;/b> liked your comment.</string>
     <string name="notif_generic">&lt;b>%1$s&lt;/b> interacted with you.</string>
 
-
-
-
+    <!-- Posts: Create post, Photo picker, Home feed -->
+    <string name="composer_prompt_name">What’s on your mind, %1$s?</string>
+    <string name="feed_empty">No posts yet. Share something, or add friends to see their posts here.</string>
+    <string name="post_time_format">%1$s ·</string>
+    <string name="more_photos_format">+%1$d</string>
+    <string name="post_delete_title">Delete this post?</string>
+    <string name="post_share_soon">Sharing posts in chats is coming soon.</string>
+    <string name="create_empty_post">Write something or add a photo first.</string>
+    <string name="create_posting">Posting…</string>
+    <string name="create_posted">Posted!</string>
+    <string name="create_post_failed">Couldn’t post. Please try again.</string>
+    <string name="create_max_photos">You can add up to %1$d photos.</string>
+    <string name="create_option_unavailable">This option isn’t available yet.</string>
+    <string name="picker_next_count">Next (%1$d)</string>
+    <string name="picker_need_access">Allow access to your photos to pick them. Tap here to try again.</string>
+    <string name="picker_no_photos">No photos on this phone yet.</string>
+    <string name="photos_counter">%1$d / %2$d</string>
+    <string name="cd_remove_photo">Remove photo</string>
 
 
 </resources>

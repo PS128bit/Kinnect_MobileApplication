@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    One photo in the Photo picker grid (RecyclerView, 4 columns).
+    Teal frame = the photo in the big preview; numbered badge = selected (order); empty ring = can be selected.
+-->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rl_pick"
+    android:layout_width="match_parent"
+    android:layout_height="96dp"
+    android:paddingStart="1dp"
+    android:paddingEnd="1dp"
+    android:paddingBottom="2dp">
+
+    <ImageView
+        android:id="@+id/iv_pick_photo"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/feed_band"
+        android:contentDescription="@string/cd_other_photo"
+        android:scaleType="centerCrop" />
+
+    <!-- Teal frame: shows on the photo that is in the big preview -->
+    <View
+        android:id="@+id/v_pick_frame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_selected_frame"
+        android:visibility="gone" />
+
+    <!-- Selected: numbered teal badge -->
+    <TextView
+        android:id="@+id/tv_pick_badge"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="5dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/bg_select_badge"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:textColor="@color/white"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- Select multiple is on and this photo isn't picked: empty white ring -->
+    <View
+        android:id="@+id/v_pick_ring"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="5dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/bg_select_ring"
+        android:visibility="gone" />
+</RelativeLayout>

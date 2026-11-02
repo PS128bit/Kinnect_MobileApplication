@@ -79,7 +79,7 @@
             android:paddingEnd="16dp"
             android:paddingBottom="16dp">
 
-            <!-- Author: JW circle, name, and the Public / Album chips under the name -->
+            <!-- Author: your circle (photo on top when you have one), name, and the Public / Album chips -->
             <RelativeLayout
                 android:id="@+id/rl_create_author"
                 android:layout_width="match_parent"
@@ -94,10 +94,20 @@
                     android:backgroundTint="@color/kinnect_teal"
                     android:gravity="center"
                     android:importantForAccessibility="no"
-                    android:text="@string/demo_user_initials"
                     android:textColor="@color/white"
                     android:textSize="16sp"
                     android:textStyle="bold" />
+
+                <!-- Your photo, laid over the initials when you have one -->
+                <ImageView
+                    android:id="@+id/iv_create_avatar"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_circle"
+                    android:clipToOutline="true"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/tv_create_name"
@@ -105,7 +115,6 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:layout_toEndOf="@id/tv_create_avatar"
-                    android:text="@string/demo_user_name"
                     android:textColor="@color/text_primary"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -205,10 +214,17 @@
                 android:inputType="textMultiLine|textCapSentences"
                 android:lineSpacingExtra="5dp"
                 android:padding="0dp"
-                android:text="@string/create_sample_text"
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_muted"
                 android:textSize="22sp" />
+
+            <!-- Photos added to the post (RecyclerView, sideways); X removes one -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rv_create_photos"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:visibility="gone" />
 
             <!-- Background colours: "Aa" (plain) then 7 coloured rounded squares -->
             <LinearLayout

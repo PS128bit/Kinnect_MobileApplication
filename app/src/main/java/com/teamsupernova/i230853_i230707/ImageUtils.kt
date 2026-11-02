@@ -6,27 +6,37 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.util.LruCache
+import android.util.Size
 import android.view.View
 import android.widget.ImageView
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 
 /*
-  Shrinks picked photos into Base64 text for the Realtime Database, and turns that text back into pictures.
+  Shrinks photos into Base64 text for the Realtime Database, turns that text back into pictures,
+  and loads gallery thumbnails. Slow work runs on background threads; results come back on the main thread.
  */
 object ImageUtils {
 
     // Longest side in pixels after shrinking
     const val AVATAR_SIZE = 320
     const val COVER_SIZE = 1080
+    const val POST_SIZE = 1080
 
     // Decoded pictures are kept in memory (up to 1/8 of the app's memory) so lists don't decode them again
     private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
-    // Photo from the gallery → smaller JPEG → Base64 text. Slow for big photos, so call it off the main thread.
+    // Two background threads for decoding, and a handler to come back to the main (UI) thread
+    private val worker = Executors.newFixedThreadPool(2)
+    private val mainThread = Handler(Looper.getMainLooper())
+
+    // Photo → smaller JPEG → Base64 text. Slow for big photos, so call it off the main thread.
     fun encode(context: Context, uri: Uri, maxSize: Int, square: Boolean, quality: Int = 75): String? {
         return try {
             var bitmap = decodeScaled(context, uri, maxSize) ?: return null
@@ -39,7 +49,7 @@ object ImageUtils {
         }
     }
 
-    // Base64 text → picture (null if there is no picture)
+    // Base64 text → picture (null if there is no picture). Fine for small pictures like avatars.
     fun decode(base64: String?): Bitmap? {
         if (base64.isNullOrEmpty()) return null
         val key = "${base64.length}:${base64.hashCode()}"
@@ -49,6 +59,54 @@ object ImageUtils {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { cache.put(key, it) }
         } catch (e: IllegalArgumentException) {
             null
+        }
+    }
+
+    // A picture already decoded under this key, or null
+    fun cached(key: String): Bitmap? = cache.get(key)
+
+    // Big Base64 picture → decoded on a background thread, shrunk to maxSize, cached under key
+    fun decodeAsync(key: String, base64: String?, maxSize: Int, onDone: (Bitmap?) -> Unit) {
+        cache.get(key)?.let { onDone(it); return }
+        if (base64.isNullOrEmpty()) {
+            onDone(null)
+            return
+        }
+        worker.execute {
+            val bitmap = try {
+                val bytes = Base64.decode(base64, Base64.NO_WRAP)
+                // Read only the size first, then decode a smaller copy if it's bigger than needed
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSize) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            } catch (e: Exception) {
+                null
+            }
+            bitmap?.let { cache.put(key, it) }
+            mainThread.post { onDone(bitmap) }
+        }
+    }
+
+    // Small preview of a photo on the phone (gallery grid, Create post), loaded in the background
+    fun thumbnail(context: Context, uri: Uri, size: Int, onDone: (Bitmap?) -> Unit) {
+        val key = "thumb:$size:$uri"
+        cache.get(key)?.let { onDone(it); return }
+        val appContext = context.applicationContext
+        worker.execute {
+            val bitmap = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    appContext.contentResolver.loadThumbnail(uri, Size(size, size), null)
+                } else {
+                    decodeScaled(appContext, uri, size)
+                }
+            } catch (e: Exception) {
+                null
+            }
+            bitmap?.let { cache.put(key, it) }
+            mainThread.post { onDone(bitmap) }
         }
     }
 
