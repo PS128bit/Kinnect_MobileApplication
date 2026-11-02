@@ -108,9 +108,7 @@ class OtherProfileActivity : AppCompatActivity() {
         // Message: open a chat with this person
         findViewById<View>(R.id.ll_message).setOnClickListener {
             val chat = Intent(this, ChatActivity::class.java)
-            chat.putExtra(ChatActivity.EXTRA_NAME, otherName)
-            chat.putExtra(ChatActivity.EXTRA_INITIALS, Session.initialsOf(otherName))
-            chat.putExtra(ChatActivity.EXTRA_AVATAR_COLOR, otherColor)
+            chat.putExtra(ChatActivity.EXTRA_UID, otherUid)
             startActivity(chat)
         }
 

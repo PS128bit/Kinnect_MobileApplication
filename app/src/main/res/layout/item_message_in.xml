@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A message from them: grey bubble on the left (or photo / shared post), heart, "Edited";
+     their small picture sits next to the last message of a group -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- Time divider ("TODAY 4:49 PM"), shown when there's a gap before this message -->
+    <TextView
+        android:id="@+id/tv_msg_day"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="20dp"
+        android:layout_marginBottom="7dp"
+        android:letterSpacing="0.05"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="bottom"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="48dp">
+
+        <!-- Small picture (INVISIBLE, not GONE, on other messages so the bubbles stay lined up) -->
+        <RelativeLayout
+            android:id="@+id/rl_msg_avatar"
+            android:layout_width="27dp"
+            android:layout_height="27dp"
+            android:layout_marginEnd="9dp"
+            android:layout_marginBottom="10dp">
+
+            <TextView
+                android:id="@+id/tv_msg_avatar"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_circle"
+                android:backgroundTint="@color/avatar_maroon"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:textColor="@color/white"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/iv_msg_avatar"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_circle"
+                android:clipToOutline="true"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                android:visibility="gone" />
+        </RelativeLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- "You replied to Aisha" and the message being answered, on top of the reply -->
+            <TextView
+                android:id="@+id/tv_msg_replied_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start"
+                android:layout_marginTop="9dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tv_msg_quote"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start"
+                android:layout_marginTop="3dp"
+                android:background="@drawable/bg_quote_bubble"
+                android:backgroundTint="@color/pill_grey"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:minHeight="28dp"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="13dp"
+                android:paddingBottom="4dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <!-- Bubble (text, photo or shared post) with the heart hanging off its bottom corner.
+                 RelativeLayout + negative margins let the heart stick out; paddingBottom leaves room for it. -->
+            <RelativeLayout
+                android:id="@+id/rl_msg_body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp">
+
+                <LinearLayout
+                    android:id="@+id/ll_msg_content"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentStart="true"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_msg_text"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="start"
+                        android:background="@drawable/bg_chat_bubble"
+                        android:backgroundTint="@color/pill_grey"
+                        android:paddingStart="14dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="8dp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp" />
+
+                    <!-- Photo: rounded corners (clipToOutline) -->
+                    <ImageView
+                        android:id="@+id/iv_msg_photo"
+                        android:layout_width="200dp"
+                        android:layout_height="140dp"
+                        android:layout_gravity="start"
+                        android:background="@drawable/bg_photo_rounded"
+                        android:clipToOutline="true"
+                        android:contentDescription="@string/cd_other_photo"
+                        android:scaleType="centerCrop"
+                        android:visibility="gone" />
+
+                    <!-- Shared post: author, first photo and the start of the text, in a grey card -->
+                    <LinearLayout
+                        android:id="@+id/ll_msg_post"
+                        android:layout_width="220dp"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="start"
+                        android:background="@drawable/bg_photo_rounded"
+                        android:backgroundTint="@color/pill_grey"
+                        android:clipToOutline="true"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/iv_msg_post_photo"
+                            android:layout_width="match_parent"
+                            android:layout_height="130dp"
+                            android:contentDescription="@string/cd_post_photo"
+                            android:scaleType="centerCrop" />
+
+                        <TextView
+                            android:id="@+id/tv_msg_post_author"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginTop="8dp"
+                            android:layout_marginEnd="12dp"
+                            android:maxLines="1"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_msg_post_text"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginTop="2dp"
+                            android:layout_marginEnd="12dp"
+                            android:layout_marginBottom="10dp"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Heart reaction: white circle with a small red circle and heart inside -->
+                <RelativeLayout
+                    android:id="@+id/rl_msg_heart"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_alignEnd="@id/ll_msg_content"
+                    android:layout_alignBottom="@id/ll_msg_content"
+                    android:layout_marginEnd="-10dp"
+                    android:layout_marginBottom="-10dp"
+                    android:background="@drawable/bg_circle"
+                    android:backgroundTint="@color/white"
+                    android:elevation="1dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_centerInParent="true"
+                        android:background="@drawable/bg_circle"
+                        android:backgroundTint="@color/love_red"
+                        android:contentDescription="@string/reaction_love"
+                        android:padding="3dp"
+                        android:src="@drawable/ic_heart"
+                        app:tint="@color/white" />
+                </RelativeLayout>
+            </RelativeLayout>
+
+            <!-- "Edited" under an edited message -->
+            <TextView
+                android:id="@+id/tv_msg_edited"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start"
+                android:layout_marginTop="2dp"
+                android:text="@string/chat_edited"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

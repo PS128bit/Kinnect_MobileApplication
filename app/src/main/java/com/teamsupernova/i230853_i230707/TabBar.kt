@@ -13,7 +13,8 @@ import com.google.firebase.database.ValueEventListener
 
 /*
   TabBar · shared top tab bar
-  Wires the 5 tabs, the header Search / Chats buttons, and the live unread-notifications badge on every tab screen.
+  Wires the 5 tabs, the header Search / Chats buttons, and the live badges on every tab screen:
+  unread notifications on the bell, chats with unread messages on the Chats button.
  */
 object TabBar {
 
@@ -46,11 +47,12 @@ object TabBar {
         }
     }
 
-    // Bell badge = number of unread notifications, updated live. (The chats badge is hidden until chats are live.)
+    // Bell badge = number of unread notifications; chats badge = conversations with unread messages. Both live.
     private fun showBadges(activity: AppCompatActivity) {
         val bellBadge = activity.findViewById<TextView>(R.id.tv_badge_notifications)
-        activity.findViewById<View>(R.id.tv_badge_chats).visibility = View.GONE
+        val chatsBadge = activity.findViewById<TextView>(R.id.tv_badge_chats)
         setBadge(bellBadge, 0)
+        setBadge(chatsBadge, 0)
 
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         val unread = NotificationStore.ref(uid).orderByChild("read").equalTo(false)
@@ -60,9 +62,20 @@ object TabBar {
         }
         unread.addValueEventListener(listener)
 
+        val chats = ChatStore.userChats(uid)
+        val chatsListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) = setBadge(chatsBadge,
+                snapshot.children.count { (it.child("unread").getValue(Int::class.java) ?: 0) > 0 })
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        chats.addValueEventListener(chatsListener)
+
         // Stop listening when the screen is destroyed
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) = unread.removeEventListener(listener)
+            override fun onDestroy(owner: LifecycleOwner) {
+                unread.removeEventListener(listener)
+                chats.removeEventListener(chatsListener)
+            }
         })
     }
 

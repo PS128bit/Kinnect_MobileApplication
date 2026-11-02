@@ -90,7 +90,7 @@ class HomeActivity : AppCompatActivity() {
             onLike = { post -> openWithPost(ReactionPickerActivity::class.java, post) },
             onQuickLike = { post -> Reactions.toggleLike(post, me) },
             onComment = { post -> openWithPost(CommentsActivity::class.java, post) },
-            onShare = { Toast.makeText(this, R.string.post_share_soon, Toast.LENGTH_SHORT).show() },
+            onShare = { post -> sharePost(post) },
             onMore = { post -> showPostOptions(post) },
             onHide = { post -> hidePost(post) }
         )
@@ -209,6 +209,14 @@ class HomeActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    // Share: send the post to a friend as a chat message
+    private fun sharePost(post: Post) {
+        ChatStore.pickFriend(this, R.string.share_post_title) { uid, name ->
+            ChatStore.send(me, uid, ChatStore.TYPE_POST, postId = post.id)
+            Toast.makeText(this, getString(R.string.share_post_sent, name), Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun hidePost(post: Post) {

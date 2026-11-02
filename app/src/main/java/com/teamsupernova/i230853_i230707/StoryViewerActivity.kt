@@ -16,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
@@ -25,7 +26,8 @@ import com.google.firebase.database.ValueEventListener
 /*
   SCREEN 11 · Story viewer
   A friend's stories from the last 24 hours, one after another with progress bars.
-  Tap the right side for the next story, the left side for the previous one. Opened from a story card on Home.
+  Tap the right side for the next story, the left side for the previous one; a message goes to your chat with them.
+  Opened from a story card on Home.
  */
 class StoryViewerActivity : AppCompatActivity() {
 
@@ -164,10 +166,15 @@ class StoryViewerActivity : AppCompatActivity() {
         Toast.makeText(this, R.string.story_reaction_sent, Toast.LENGTH_SHORT).show()
     }
 
-    // Replies arrive in the chat once messaging is in
+    // The reply goes to your chat with them
     private fun sendMessage() {
-        if (etMessage.text.isBlank()) return
-        Toast.makeText(this, R.string.story_reply_soon, Toast.LENGTH_SHORT).show()
+        val text = etMessage.text.toString().trim()
+        if (text.isEmpty()) return
+        ChatStore.send(me, owner, ChatStore.TYPE_TEXT, getString(R.string.story_reply_text, text))
+        etMessage.text.clear()
+        etMessage.clearFocus()
+        WindowCompat.getInsetsController(window, etMessage).hide(WindowInsetsCompat.Type.ime())
+        Toast.makeText(this, R.string.story_reply_sent, Toast.LENGTH_SHORT).show()
     }
 
     override fun onPause() {

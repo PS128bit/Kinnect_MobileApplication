@@ -578,5 +578,38 @@
         <item quantity="other">Seen by %d</item>
     </plurals>
 
+    <!-- Chats -->
+    <string name="chats_empty">No conversations yet. Start one with the pencil button above.</string>
+    <string name="chats_new_message">New message</string>
+    <string name="chats_you_prefix">You: %1$s</string>
+    <string name="chats_message_time">%1$s · %2$s</string>
+    <string name="chat_preview_photo">Sent a photo</string>
+    <string name="chat_preview_post">Shared a post</string>
+    <string name="chat_deleted">Message deleted</string>
+    <string name="chat_edited">Edited</string>
+    <string name="chat_intro_friends">You’re friends on Kinnect</string>
+    <string name="chat_active_ago">Active %1$s ago</string>
+    <string name="chat_day_today">TODAY %1$s</string>
+    <string name="chat_thumbs_up">👍</string>
+    <string name="chat_too_late">Messages can only be changed for 5 minutes after sending</string>
+    <string name="chat_sending_photo">Sending photo…</string>
+    <string name="chat_heart">Heart</string>
+    <string name="chat_remove_heart">Remove heart</string>
+    <string name="chat_copy">Copy</string>
+    <string name="chat_copied">Copied</string>
+    <string name="chat_edit">Edit</string>
+    <string name="chat_editing">Editing message</string>
+    <string name="chat_delete_title">Delete this message?</string>
+    <string name="chat_replying_to">Replying to %1$s</string>
+    <string name="chat_replying_yourself">Replying to yourself</string>
+    <string name="chat_you_replied_to">You replied to %1$s</string>
+    <string name="chat_you_replied_yourself">You replied to yourself</string>
+    <string name="chat_they_replied_to_you">%1$s replied to you</string>
+    <string name="chat_they_replied_themselves">%1$s replied to themselves</string>
+    <string name="share_post_title">Send to</string>
+    <string name="share_post_sent">Sent to %1$s</string>
+    <string name="story_reply_text">Replied to your story: %1$s</string>
+    <string name="story_reply_sent">Reply sent</string>
+
 
 </resources>
