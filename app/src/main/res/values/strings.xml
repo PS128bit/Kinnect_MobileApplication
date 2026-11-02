@@ -639,5 +639,20 @@
     <string name="cd_switch_camera">Switch camera</string>
     <string name="cd_camera_off">Turn camera off</string>
 
+    <!-- Marketplace -->
+    <string name="market_empty">Nothing for sale yet. Tap Sell to list something.</string>
+    <string name="sell_title">Sell an item</string>
+    <string name="sell_add_photo">Add a photo</string>
+    <string name="sell_title_hint">What are you selling?</string>
+    <string name="sell_price_hint">Price (Rs)</string>
+    <string name="sell_area_hint">Area, e.g. Clifton</string>
+    <string name="sell_post">Post</string>
+    <string name="sell_need_photo">Add a photo first</string>
+    <string name="sell_need_field">Required</string>
+    <string name="sell_posting">Posting your listing…</string>
+    <string name="listing_details">%1$s · %2$s\nSold by %3$s</string>
+    <string name="listing_message_seller">Message seller</string>
+    <string name="listing_remove_title">Remove this listing?</string>
+
 
 </resources>

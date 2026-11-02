@@ -52,7 +52,7 @@ dependencies {
     implementation("com.google.firebase:firebase-database")
     implementation("com.google.firebase:firebase-messaging")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
-    implementation("io.agora.rtc:full-sdk:4.5.0")
+    implementation("io.agora.rtc:full-rtc-basic:4.5.0")
 
 
     implementation(libs.androidx.activity.ktx)
