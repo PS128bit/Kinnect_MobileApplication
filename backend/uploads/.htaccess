@@ -1,0 +1,6 @@
+# Uploaded pictures, videos and files are served as plain files; scripts here never run
+Options -Indexes
+
+<FilesMatch "\.(php|phtml|phar|php\d|pht|cgi|pl|py|sh)$">
+    Require all denied
+</FilesMatch>
