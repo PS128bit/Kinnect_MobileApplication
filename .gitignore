@@ -14,3 +14,10 @@
 .cxx
 local.properties
 app/src/main/assets/fcm_service_account.json
+
+# Backend (Assignment 3): local settings, secret keys and uploaded media never go to GitHub
+backend/config.php
+backend/keys/*
+!backend/keys/.htaccess
+backend/uploads/*
+!backend/uploads/.htaccess
