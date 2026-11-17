@@ -94,16 +94,14 @@ class SelectedPhotoAdapter(
 }
 
 /*
-  Full-screen pages for Post photos (item_photo_page), one per photo of the post.
+  Full-screen pages for Post photos (item_photo_page), one per photo of the post (server paths).
  */
 class PhotoPageAdapter(
-    private val postId: String,
-    private val count: Int
+    private val images: List<String>
 ) : RecyclerView.Adapter<PhotoPageAdapter.ViewHolder>() {
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val ivPhoto: ImageView = view as ImageView
-        var boundIndex = -1
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -111,13 +109,9 @@ class PhotoPageAdapter(
         return ViewHolder(view)
     }
 
-    override fun getItemCount(): Int = count
+    override fun getItemCount(): Int = images.size
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.boundIndex = position
-        holder.ivPhoto.setImageDrawable(null)
-        PostImages.load(postId, position, ImageUtils.POST_SIZE) { bitmap ->
-            if (holder.boundIndex == position) holder.ivPhoto.setImageBitmap(bitmap)
-        }
+        Media.load(holder.ivPhoto, images[position])
     }
 }

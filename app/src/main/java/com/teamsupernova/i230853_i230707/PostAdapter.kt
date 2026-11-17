@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 /*
   Home feed rows (item_post): author, time, text, the photo grid with "+N", reaction / comment counts,
   and Like (tap = Reaction picker, long press = quick Like) / Comment / Share.
+  A post made offline shows "Waiting for connection…" instead of its time until it has been uploaded.
  */
 class PostAdapter(
     private val posts: List<Post>,
@@ -26,11 +27,6 @@ class PostAdapter(
     private val onMore: (Post) -> Unit,
     private val onHide: (Post) -> Unit
 ) : RecyclerView.Adapter<PostAdapter.ViewHolder>() {
-
-    companion object {
-        // Feed photos don't need to be bigger than the screen width
-        private const val FEED_PHOTO_SIZE = 720
-    }
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val tvAvatar: TextView = view.findViewById(R.id.tv_post_avatar)
@@ -59,9 +55,6 @@ class PostAdapter(
         val llLike: View = view.findViewById(R.id.ll_action_like)
         val ivLike: ImageView = view.findViewById(R.id.iv_action_like)
         val tvLike: TextView = view.findViewById(R.id.tv_action_like)
-
-        // Which post this row shows right now; photos arriving late check it before showing
-        var boundPostId: String? = null
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -74,7 +67,6 @@ class PostAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val post = posts[position]
         val context = holder.itemView.context
-        holder.boundPostId = post.id
 
         // Author
         val author = personOf(post.authorUid)
@@ -83,8 +75,14 @@ class PostAdapter(
         holder.tvAvatar.text = Session.initialsOf(name)
         holder.tvAvatar.backgroundTintList =
             ColorStateList.valueOf(ContextCompat.getColor(context, Session.avatarColor(post.authorUid)))
-        ImageUtils.showPhoto(holder.ivAvatar, author?.photo)
-        holder.tvTime.text = context.getString(R.string.post_time_format, TimeAgo.short(context, post.timestamp))
+        Media.showAvatar(holder.ivAvatar, author?.photo)
+        holder.tvTime.text = when {
+            post.failed -> context.getString(R.string.post_failed)
+            post.pending -> context.getString(R.string.post_pending)
+            else -> context.getString(R.string.post_time_format, TimeAgo.short(context, post.timestamp))
+        }
+        // Waiting / refused posts are a little faded
+        holder.itemView.alpha = if (post.pending || post.failed) 0.7f else 1f
 
         // Text, in the colour picked when posting
         holder.tvText.text = post.text
@@ -121,7 +119,7 @@ class PostAdapter(
 
     // 1 photo: full width · 2: side by side · 3+: tall left + two stacked right, "+N" on the last if more
     private fun bindPhotos(holder: ViewHolder, post: Post) {
-        val count = post.imageCount
+        val count = post.images.size
         if (count == 0) {
             holder.llPhotos.visibility = View.GONE
             return
@@ -138,14 +136,10 @@ class PostAdapter(
         holder.tvMore.visibility = if (extra > 0) View.VISIBLE else View.GONE
         holder.tvMore.text = holder.itemView.context.getString(R.string.more_photos_format, extra)
 
+        // Glide cancels a row's old photo when the row is reused for another post while scrolling
         for ((index, imageView) in holder.photos.withIndex()) {
-            imageView.setImageDrawable(null)
             imageView.setOnClickListener { onOpenPhotos(post, index) }
-            if (index >= count) continue
-            PostImages.load(post.id, index, FEED_PHOTO_SIZE) { bitmap ->
-                // The row may now show a different post (rows are reused while scrolling)
-                if (holder.boundPostId == post.id) imageView.setImageBitmap(bitmap)
-            }
+            Media.load(imageView, post.images.getOrNull(index))
         }
         holder.vDim.setOnClickListener { onOpenPhotos(post, 2) }
     }

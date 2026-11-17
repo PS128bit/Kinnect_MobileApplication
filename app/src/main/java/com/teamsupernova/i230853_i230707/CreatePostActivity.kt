@@ -18,17 +18,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ServerValue
-import com.google.firebase.database.ValueEventListener
 import java.io.File
 
 /*
   SCREEN 07 · Create post
-  Write a post, pick a text colour, add photos (Photo picker or Camera) and post it to the Realtime Database.
+  Write a post, pick a text colour, add photos (Photo picker or Camera) and post it: it shows in the feed at once
+  and is uploaded to posts/create.php (multipart) now, or as soon as the phone is back online.
  */
 class CreatePostActivity : AppCompatActivity() {
 
@@ -76,12 +71,12 @@ class CreatePostActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
+        val myId = Account.userId
+        if (myId == null) {
             Session.openFresh(this, LoginActivity::class.java)
             return
         }
-        me = user.uid
+        me = myId
 
         etText = findViewById(R.id.et_create_text)
         tvPost = findViewById(R.id.tv_create_post_button)
@@ -142,18 +137,10 @@ class CreatePostActivity : AppCompatActivity() {
 
     // Your name and picture at the top
     private fun showAuthor() {
-        Session.usersRef().child(me).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val name = Session.displayName(snapshot)
-                findViewById<TextView>(R.id.tv_create_name).text = name
-                val avatar = findViewById<TextView>(R.id.tv_create_avatar)
-                avatar.text = Session.initialsOf(name)
-                val photo = findViewById<ImageView>(R.id.iv_create_avatar)
-                ImageUtils.showPhoto(photo, snapshot.child("photo").getValue(String::class.java))
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        val name = Account.name
+        findViewById<TextView>(R.id.tv_create_name).text = name
+        findViewById<TextView>(R.id.tv_create_avatar).text = Session.initialsOf(name)
+        Media.showAvatar(findViewById<ImageView>(R.id.iv_create_avatar), Account.photo)
     }
 
     private fun showPhotos() {
@@ -174,7 +161,7 @@ class CreatePostActivity : AppCompatActivity() {
         takePhoto.launch(uri)
     }
 
-    // Shrinks the photos (background thread), then saves the post and its photos in one update
+    // Shrinks the photos, puts the post in the feed (pending) and queues the upload
     private fun post() {
         if (posting) return
         val text = etText.text.toString().trim()
@@ -186,32 +173,9 @@ class CreatePostActivity : AppCompatActivity() {
         tvPost.isEnabled = false
         tvPost.setText(R.string.create_posting)
 
-        val toEncode = photos.toList()
-        Thread {
-            val encoded = toEncode.mapNotNull { ImageUtils.encode(this, it, ImageUtils.POST_SIZE, square = false, quality = 70) }
-            runOnUiThread { save(text, encoded) }
-        }.start()
-    }
-
-    private fun save(text: String, images: List<String>) {
-        val root = FirebaseDatabase.getInstance().reference
-        val postId = root.child("posts").push().key ?: return
-
-        // posts/{id} holds the details; postImages/{id}/{0..n} holds the photos
-        val updates = mutableMapOf<String, Any>(
-            "posts/$postId" to mapOf(
-                "authorUid" to me,
-                "text" to text,
-                "textColor" to textColor,
-                "imageCount" to images.size,
-                "timestamp" to ServerValue.TIMESTAMP
-            )
-        )
-        images.forEachIndexed { index, image -> updates["postImages/$postId/$index"] = image }
-
-        root.updateChildren(updates).addOnCompleteListener(this) { task ->
-            if (task.isSuccessful) {
-                toast(getString(R.string.create_posted))
+        PostStore.create(this, text, textColor, photos.toList()) { queued ->
+            if (queued) {
+                toast(getString(if (Net.isOnline) R.string.create_posted else R.string.create_queued))
                 finish()
             } else {
                 posting = false

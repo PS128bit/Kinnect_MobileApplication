@@ -20,7 +20,8 @@ import androidx.recyclerview.widget.RecyclerView
 class PostPhotosActivity : AppCompatActivity() {
 
     companion object {
-        const val EXTRA_COUNT = "extra_count"
+        // The post's photos (server paths, or files on the phone for a post still waiting to upload)
+        const val EXTRA_IMAGES = "extra_images"
         const val EXTRA_START = "extra_start"
     }
 
@@ -34,9 +35,9 @@ class PostPhotosActivity : AppCompatActivity() {
             insets
         }
 
-        val postId = intent.getStringExtra(Post.EXTRA_POST_ID)
-        val count = intent.getIntExtra(EXTRA_COUNT, 0)
-        if (postId == null || count == 0) {
+        val images = intent.getStringArrayListExtra(EXTRA_IMAGES) ?: arrayListOf()
+        val count = images.size
+        if (count == 0) {
             finish()
             return
         }
@@ -49,7 +50,7 @@ class PostPhotosActivity : AppCompatActivity() {
         val pages = findViewById<RecyclerView>(R.id.rv_photos)
         val layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         pages.layoutManager = layoutManager
-        pages.adapter = PhotoPageAdapter(postId, count)
+        pages.adapter = PhotoPageAdapter(images)
         val snapHelper = PagerSnapHelper()
         snapHelper.attachToRecyclerView(pages)
         layoutManager.scrollToPosition(start)

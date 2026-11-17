@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -21,7 +23,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
@@ -30,14 +31,15 @@ import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 04 · Home
-  Composer + live stories (Create story first, then yours and your friends'), then a live feed of posts
-  from you and your friends, newest first.
+  Composer + stories (Create story first, then yours and your friends'), then the feed of posts from you and
+  your friends, newest first. The feed is read from SQLite first (instant, works offline) and refreshed from
+  posts/feed.php while the screen is open.
  */
 class HomeActivity : AppCompatActivity() {
 
     companion object {
-        // How many of the newest posts to look through for the feed
-        private const val FEED_SIZE = 100
+        // How often the open feed asks the server for new posts
+        private const val REFRESH_MS = 20_000L
     }
 
     private val db = FirebaseDatabase.getInstance()
@@ -46,7 +48,7 @@ class HomeActivity : AppCompatActivity() {
 
     private lateinit var top: View
     private val posts = mutableListOf<Post>()
-    private var latestPosts = listOf<Post>()
+    // Post authors (from SQLite) and story owners
     private val people = mutableMapOf<String, Person>()
     // Posts hidden with the X during this visit
     private val hidden = mutableSetOf<String>()
@@ -56,6 +58,14 @@ class HomeActivity : AppCompatActivity() {
     private var storiesByUser = mapOf<String, List<Story>>()
 
     private val listeners = mutableListOf<Pair<Query, ValueEventListener>>()
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val periodicRefresh = object : Runnable {
+        override fun run() {
+            PostStore.refresh(tag = this@HomeActivity)
+            handler.postDelayed(this, REFRESH_MS)
+        }
+    }
 
     // Android 13+ notification permission (nothing to do with the answer: pushes just don't show if denied)
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -72,12 +82,12 @@ class HomeActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
+        val myId = Account.userId
+        if (myId == null) {
             Session.openFresh(this, LoginActivity::class.java)
             return
         }
-        me = user.uid
+        me = myId
 
         // Top tab bar
         TabBar.setup(this, HomeActivity::class.java)
@@ -115,17 +125,26 @@ class HomeActivity : AppCompatActivity() {
 
         setUpTop()
 
-        // Friends decide whose posts and stories show up, so both refresh when they change
+        // Friends decide whose stories show up; a new friend's posts arrive with the next feed refresh
         tracker = Friends.Tracker(me) {
-            showFeed()
             showStories()
+            PostStore.refresh(tag = this)
         }
         tracker.start()
 
-        // posts: the newest ones, live (ordered by time; needs ".indexOn": "timestamp")
-        listen(db.getReference("posts").orderByChild("timestamp").limitToLast(FEED_SIZE)) { snapshot ->
-            latestPosts = snapshot.children.mapNotNull { Post.from(it) }
-            showFeed()
+        // The saved feed at once, then whenever it changes (refresh, new post, post synced)
+        showFeed()
+        Changes.listen(this, Changes.POSTS) { showFeed() }
+        Changes.listen(this, Changes.ME) { showMe() }
+
+        // Is the session still valid? Also refreshes your name and picture.
+        Api.get("auth/me.php", tag = this) { result ->
+            if (result.status == 401) {
+                Toast.makeText(this, R.string.session_expired, Toast.LENGTH_LONG).show()
+                Session.clearLocalSession(this)
+                return@get
+            }
+            result.json?.optJSONObject("user")?.takeIf { result.ok }?.let { Account.updateMe(it) }
         }
 
         // stories: everyone's, live; only active ones you're allowed to see are kept
@@ -154,17 +173,7 @@ class HomeActivity : AppCompatActivity() {
         top.findViewById<View>(R.id.tv_composer_prompt).setOnClickListener(openCreatePost)
         top.findViewById<View>(R.id.iv_composer_photo).setOnClickListener(openCreatePost)
 
-        // Your picture and "What's on your mind, Anas?" (and your picture on the Create story card)
-        listen(Session.usersRef().child(me)) { snapshot ->
-            val name = Session.displayName(snapshot)
-            val photo = snapshot.child("photo").getValue(String::class.java)
-            top.findViewById<TextView>(R.id.tv_composer_avatar).text = Session.initialsOf(name)
-            ImageUtils.showPhoto(top.findViewById<ImageView>(R.id.iv_composer_avatar), photo)
-            top.findViewById<TextView>(R.id.tv_composer_prompt).text =
-                getString(R.string.composer_prompt_name, name.substringBefore(" "))
-            top.findViewById<TextView>(R.id.tv_create_story_avatar).text = Session.initialsOf(name)
-            ImageUtils.showPhoto(top.findViewById<ImageView>(R.id.iv_create_story_avatar), photo)
-        }
+        showMe()
 
         // "Create story" card opens the Camera
         top.findViewById<View>(R.id.rl_create_story).setOnClickListener {
@@ -172,21 +181,42 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    // Only posts by you and your friends, newest first
-    private fun showFeed() {
-        val visible = latestPosts
-            .filter { (it.authorUid == me || it.authorUid in tracker.friends) && it.id !in hidden }
-            .sortedByDescending { it.timestamp }
-
-        loadPeople(visible.map { it.authorUid }) {
-            posts.clear()
-            posts.addAll(visible)
-            postAdapter.notifyDataSetChanged()
-            top.findViewById<View>(R.id.tv_feed_empty).visibility = if (posts.isEmpty()) View.VISIBLE else View.GONE
-        }
+    // Your picture and "What's on your mind, Anas?" (and your picture on the Create story card)
+    private fun showMe() {
+        val name = Account.name
+        val photo = Account.photo
+        top.findViewById<TextView>(R.id.tv_composer_avatar).text = Session.initialsOf(name)
+        Media.showAvatar(top.findViewById<ImageView>(R.id.iv_composer_avatar), photo)
+        top.findViewById<TextView>(R.id.tv_composer_prompt).text =
+            getString(R.string.composer_prompt_name, name.substringBefore(" "))
+        top.findViewById<TextView>(R.id.tv_create_story_avatar).text = Session.initialsOf(name)
+        Media.showAvatar(top.findViewById<ImageView>(R.id.iv_create_story_avatar), photo)
     }
 
-    // Loads any authors not loaded yet, then runs done()
+    // The server already sends only your and your friends' posts, newest first; hidden ones are skipped
+    private fun showFeed() {
+        val visible = PostStore.feed().filter { it.id !in hidden }
+        people.putAll(LocalDb.users(visible.map { it.authorUid }))
+        posts.clear()
+        posts.addAll(visible)
+        postAdapter.notifyDataSetChanged()
+        top.findViewById<View>(R.id.tv_feed_empty).visibility = if (posts.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    // New posts while Home is open: refresh now and every 20 seconds (stops when Home is in the background)
+    override fun onResume() {
+        super.onResume()
+        if (!::me.isInitialized) return
+        handler.removeCallbacks(periodicRefresh)
+        handler.post(periodicRefresh)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(periodicRefresh)
+    }
+
+    // Loads story owners not loaded yet (stories are still on the Realtime Database), then runs done()
     private fun loadPeople(ids: Collection<String>, done: () -> Unit) {
         val missing = ids.filter { it !in people }.distinct()
         if (missing.isEmpty()) {
@@ -208,7 +238,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    // "..." on your own post: delete it (and its photos). On someone else's: hide it.
+    // "..." on your own post: delete it (and its photos, reactions and comments). On someone else's: hide it.
     private fun showPostOptions(post: Post) {
         if (post.authorUid != me) {
             hidePost(post)
@@ -216,14 +246,7 @@ class HomeActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle(R.string.post_delete_title)
-            .setPositiveButton(R.string.delete) { _, _ ->
-                db.reference.updateChildren(
-                    mapOf<String, Any?>(
-                        "posts/${post.id}" to null, "postImages/${post.id}" to null,
-                        "comments/${post.id}" to null, "commentImages/${post.id}" to null
-                    )
-                )
-            }
+            .setPositiveButton(R.string.delete) { _, _ -> PostStore.delete(post) }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
@@ -254,7 +277,7 @@ class HomeActivity : AppCompatActivity() {
     private fun openPhotos(post: Post, index: Int) {
         val intent = Intent(this, PostPhotosActivity::class.java)
         intent.putExtra(Post.EXTRA_POST_ID, post.id)
-        intent.putExtra(PostPhotosActivity.EXTRA_COUNT, post.imageCount)
+        intent.putStringArrayListExtra(PostPhotosActivity.EXTRA_IMAGES, ArrayList(post.images))
         intent.putExtra(PostPhotosActivity.EXTRA_START, index)
         startActivity(intent)
     }
@@ -293,7 +316,7 @@ class HomeActivity : AppCompatActivity() {
         tvAvatar.text = Session.initialsOf(name)
         tvAvatar.backgroundTintList =
             ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(uid)))
-        ImageUtils.showPhoto(card.findViewById(R.id.iv_story_card_avatar), person?.photo)
+        Media.showAvatar(card.findViewById(R.id.iv_story_card_avatar), person?.photo)
         val ivPhoto = card.findViewById<ImageView>(R.id.iv_story_card_photo)
         StoryStore.loadThumb(newest.id) { bitmap -> ivPhoto.setImageBitmap(bitmap) }
         card.contentDescription = name
@@ -323,6 +346,8 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacks(periodicRefresh)
+        Api.cancel(this)
         for ((query, listener) in listeners) query.removeEventListener(listener)
         if (::tracker.isInitialized) tracker.stop()
     }
