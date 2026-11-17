@@ -57,7 +57,7 @@ class FriendCardAdapter(
         holder.tvInitials.text = Session.initialsOf(person.name)
         holder.tvInitials.backgroundTintList =
             ColorStateList.valueOf(ContextCompat.getColor(context, Session.avatarColor(person.uid)))
-        ImageUtils.showPhoto(holder.ivPhoto, person.photo)
+        Media.showAvatar(holder.ivPhoto, person.photo)
 
         // Requests show how long ago they were sent
         if (card.time != null) {

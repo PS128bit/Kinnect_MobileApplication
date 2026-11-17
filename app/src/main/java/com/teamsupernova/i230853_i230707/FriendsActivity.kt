@@ -14,16 +14,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ValueEventListener
+import org.json.JSONArray
 
 /*
   SCREEN 14 · Friends
-  Live friend requests (Confirm / Delete), People you may know, and Your friends. Opened from the Friends tab.
+  Friend requests (Confirm / Delete), People you may know, and Your friends — from friends/overview.php, saved in
+  SQLite so the tab works offline. Opened from the Friends tab.
  */
 class FriendsActivity : AppCompatActivity() {
 
@@ -35,18 +31,13 @@ class FriendsActivity : AppCompatActivity() {
         private const val MAX_SUGGESTIONS = 10
     }
 
-    private val db = FirebaseDatabase.getInstance()
     private lateinit var me: String
     private lateinit var tracker: Friends.Tracker
     private var mode = Mode.ALL
     private var showAllRequests = false
 
-    // Everyone loaded so far (uid → Person), and each of my friends' friend lists (for mutual friends)
-    private val people = mutableMapOf<String, Person>()
-    private val friendsOfMyFriends = mutableMapOf<String, Set<String>>()
-
-    // Who sent me a request, and when (newest first)
-    private var requestTimes = listOf<Pair<String, Long>>()
+    // Requests I received, newest first
+    private var requests = listOf<LocalDb.Relation>()
     // Suggestions the user removed while on this screen
     private val dismissed = mutableSetOf<String>()
 
@@ -64,11 +55,9 @@ class FriendsActivity : AppCompatActivity() {
     private lateinit var tvFriendsCount: TextView
     private lateinit var tvFriendsEmpty: TextView
 
-    private val listeners = mutableListOf<Pair<DatabaseReference, ValueEventListener>>()
-
-    // The tracker fires once per list when the screen opens; wait a moment and refresh once
+    // The lists are rebuilt once after a burst of changes
     private val handler = Handler(Looper.getMainLooper())
-    private val refresh = Runnable { refreshNetwork() }
+    private val rebuild = Runnable { showEverything() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,12 +69,12 @@ class FriendsActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
+        val myId = Account.userId
+        if (myId == null) {
             Session.openFresh(this, LoginActivity::class.java)
             return
         }
-        me = user.uid
+        me = myId
 
         // Top tab bar + header search button
         TabBar.setup(this, FriendsActivity::class.java)
@@ -124,7 +113,8 @@ class FriendsActivity : AppCompatActivity() {
             myFriends,
             stateOf = { uid -> tracker.stateOf(uid) },
             onClick = { person -> openProfile(person.uid) },
-            onAction = { person -> Friends.showUnfriendDialog(this, me, person.uid, person.name) }
+            onAction = { person -> Friends.showUnfriendDialog(this, me, person.uid, person.name) },
+            isPending = { uid -> tracker.isPending(uid) }
         )
         setUpList(R.id.rv_requests, requestsAdapter)
         setUpList(R.id.rv_suggestions, suggestionsAdapter)
@@ -141,17 +131,15 @@ class FriendsActivity : AppCompatActivity() {
             showRequests()
         }
 
-        // My friends and requests, live
-        tracker = Friends.Tracker(me) { scheduleRefresh() }
+        // Saved lists straight away; the tracker refreshes them from the server and calls back on every change
+        tracker = Friends.Tracker(me) { scheduleRebuild() }
         tracker.start()
+    }
 
-        // friendRequests/{me}: who asked, and when
-        listen(db.getReference("friendRequests").child(me)) { snapshot ->
-            requestTimes = snapshot.children
-                .mapNotNull { child -> child.key?.let { it to (child.getValue(Long::class.java) ?: 0L) } }
-                .sortedByDescending { it.second }
-            showRequests()
-        }
+    // Every time the tab comes to the front, fetch the latest requests
+    override fun onResume() {
+        super.onResume()
+        if (::tracker.isInitialized) Friends.refresh()
     }
 
     private fun setUpList(id: Int, adapter: RecyclerView.Adapter<*>) {
@@ -160,143 +148,61 @@ class FriendsActivity : AppCompatActivity() {
         list.adapter = adapter
     }
 
-    private fun scheduleRefresh() {
-        handler.removeCallbacks(refresh)
-        handler.postDelayed(refresh, 200)
+    private fun scheduleRebuild() {
+        handler.removeCallbacks(rebuild)
+        handler.postDelayed(rebuild, 100)
     }
 
-    // Load each of my friends' friend lists, then rebuild all three lists
-    private fun refreshNetwork() {
-        val friendIds = tracker.friends.toList()
-        friendsOfMyFriends.keys.retainAll(friendIds.toSet())
-        if (friendIds.isEmpty()) {
-            afterNetworkLoaded()
-            return
-        }
-        var waiting = friendIds.size
-        for (friendId in friendIds) {
-            db.getReference("friends").child(friendId).addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    friendsOfMyFriends[friendId] = snapshot.children.mapNotNull { it.key }.toSet()
-                    if (--waiting == 0) afterNetworkLoaded()
-                }
-
-                override fun onCancelled(error: DatabaseError) {
-                    if (--waiting == 0) afterNetworkLoaded()
-                }
-            })
-        }
+    private fun showEverything() {
+        val relations = LocalDb.relations()
+        requests = relations.filter { it.state == "received" }.sortedByDescending { it.since }
+        val people = LocalDb.users(relations.map { it.userId })
+        showRequests(people)
+        showMyFriends(relations.filter { it.state == "friends" }, people)
+        showSuggestions()
     }
 
-    private fun afterNetworkLoaded() {
-        showRequests()
-        showMyFriends()
-        buildSuggestions()
+    private fun showRequests(people: Map<String, Person> = LocalDb.users(requests.map { it.userId })) {
+        val visible = if (showAllRequests) requests else requests.take(REQUESTS_PREVIEW)
+        requestCards.clear()
+        for (request in visible) {
+            val person = people[request.userId] ?: continue
+            requestCards.add(FriendCard(person, request.since, request.mutualIds))
+        }
+        requestsAdapter.notifyDataSetChanged()
+
+        val count = requests.size
+        tvRequestCount.text = if (count > 0) count.toString() else ""
+        tvRequestsEmpty.visibility = if (count == 0) View.VISIBLE else View.GONE
+        tvSeeAll.visibility = if (count > REQUESTS_PREVIEW) View.VISIBLE else View.GONE
+        tvSeeAll.setText(if (showAllRequests) R.string.see_less else R.string.see_all)
     }
 
-    // Mutual friends with someone = my friends whose friend list contains them
-    private fun mutualIdsOf(uid: String): List<String> =
-        tracker.friends.filter { friendsOfMyFriends[it]?.contains(uid) == true }
-
-    // Loads any people not loaded yet, then runs done()
-    private fun loadPeople(ids: Collection<String>, done: () -> Unit) {
-        val missing = ids.filter { it !in people }.distinct()
-        if (missing.isEmpty()) {
-            done()
-            return
+    private fun showMyFriends(friends: List<LocalDb.Relation>, people: Map<String, Person>) {
+        myFriends.clear()
+        for (friend in friends) {
+            val person = people[friend.userId] ?: continue
+            person.mutual = friend.mutualIds.size
+            myFriends.add(person)
         }
-        var waiting = missing.size
-        for (id in missing) {
-            Session.usersRef().child(id).addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    if (snapshot.exists()) Person.from(snapshot)?.let { people[id] = it }
-                    if (--waiting == 0) done()
-                }
-
-                override fun onCancelled(error: DatabaseError) {
-                    if (--waiting == 0) done()
-                }
-            })
-        }
+        myFriends.sortBy { it.name.lowercase() }
+        friendsAdapter.notifyDataSetChanged()
+        tvFriendsCount.text = if (myFriends.isNotEmpty()) myFriends.size.toString() else ""
+        tvFriendsEmpty.visibility = if (myFriends.isEmpty()) View.VISIBLE else View.GONE
     }
 
-    private fun showRequests() {
-        loadPeople(requestTimes.map { it.first }) {
-            val visible = if (showAllRequests) requestTimes else requestTimes.take(REQUESTS_PREVIEW)
-            requestCards.clear()
-            for ((uid, time) in visible) {
-                val person = people[uid] ?: continue
-                requestCards.add(FriendCard(person, time, mutualIdsOf(uid)))
-            }
-            requestsAdapter.notifyDataSetChanged()
-
-            val count = requestTimes.size
-            tvRequestCount.text = if (count > 0) count.toString() else ""
-            tvRequestsEmpty.visibility = if (count == 0) View.VISIBLE else View.GONE
-            tvSeeAll.visibility = if (count > REQUESTS_PREVIEW) View.VISIBLE else View.GONE
-            tvSeeAll.setText(if (showAllRequests) R.string.see_less else R.string.see_all)
+    // People you may know: friends of my friends (most mutual friends first), topped up with the newest members.
+    // The server picks them; people I've since added, or who asked me, drop out.
+    private fun showSuggestions() {
+        val saved = LocalDb.cache("suggestions")?.let { runCatching { JSONArray(it) }.getOrNull() }
+        suggestionCards.clear()
+        for (json in saved.objects()) {
+            val person = Person.from(json)
+            if (person.uid in dismissed || person.uid in tracker.friends || person.uid in tracker.received) continue
+            suggestionCards.add(FriendCard(person, null, json.optJSONArray("mutual_ids").strings()))
         }
-    }
-
-    private fun showMyFriends() {
-        val ids = tracker.friends.toList()
-        loadPeople(ids) {
-            myFriends.clear()
-            for (person in ids.mapNotNull { people[it] }.sortedBy { it.name.lowercase() }) {
-                person.mutual = mutualIdsOf(person.uid).size
-                myFriends.add(person)
-            }
-            friendsAdapter.notifyDataSetChanged()
-            tvFriendsCount.text = if (myFriends.isNotEmpty()) myFriends.size.toString() else ""
-            tvFriendsEmpty.visibility = if (myFriends.isEmpty()) View.VISIBLE else View.GONE
-        }
-    }
-
-    // Friends of my friends (most mutual friends first), topped up with the newest members
-    private fun buildSuggestions() {
-        val excluded = tracker.friends + tracker.received + dismissed + me
-
-        val mutualCounts = mutableMapOf<String, Int>()
-        for (theirFriends in friendsOfMyFriends.values) {
-            for (id in theirFriends) {
-                if (id !in excluded) mutualCounts[id] = (mutualCounts[id] ?: 0) + 1
-            }
-        }
-        val picked = mutualCounts.entries.sortedByDescending { it.value }.map { it.key }
-            .take(MAX_SUGGESTIONS).toMutableList()
-        if (picked.size >= MAX_SUGGESTIONS) {
-            showSuggestions(picked)
-            return
-        }
-
-        Session.usersRef().orderByChild("createdAt").limitToLast(30)
-            .addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    for (child in snapshot.children.reversed()) {
-                        val person = Person.from(child) ?: continue
-                        if (person.username.isEmpty() || person.uid in excluded || person.uid in picked) continue
-                        people[person.uid] = person
-                        picked.add(person.uid)
-                        if (picked.size >= MAX_SUGGESTIONS) break
-                    }
-                    showSuggestions(picked)
-                }
-
-                override fun onCancelled(error: DatabaseError) = showSuggestions(picked)
-            })
-    }
-
-    private fun showSuggestions(ids: List<String>) {
-        loadPeople(ids) {
-            suggestionCards.clear()
-            for (id in ids) {
-                val person = people[id] ?: continue
-                if (person.username.isEmpty() || id in dismissed) continue
-                suggestionCards.add(FriendCard(person, null, mutualIdsOf(id)))
-            }
-            suggestionsAdapter.notifyDataSetChanged()
-            tvSuggestionsEmpty.visibility = if (suggestionCards.isEmpty()) View.VISIBLE else View.GONE
-        }
+        suggestionsAdapter.notifyDataSetChanged()
+        tvSuggestionsEmpty.visibility = if (suggestionCards.isEmpty()) View.VISIBLE else View.GONE
     }
 
     // "Remove" hides a suggestion for this visit
@@ -337,20 +243,9 @@ class FriendsActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    // Adds a live listener and remembers it so it can be removed later
-    private fun listen(ref: DatabaseReference, onChange: (DataSnapshot) -> Unit) {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) = onChange(snapshot)
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        ref.addValueEventListener(listener)
-        listeners.add(ref to listener)
-    }
-
     override fun onDestroy() {
         super.onDestroy()
-        handler.removeCallbacks(refresh)
-        for ((ref, listener) in listeners) ref.removeEventListener(listener)
+        handler.removeCallbacks(rebuild)
         if (::tracker.isInitialized) tracker.stop()
     }
 }

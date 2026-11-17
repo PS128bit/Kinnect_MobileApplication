@@ -19,19 +19,15 @@ import androidx.core.text.HtmlCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.ImageViewCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ValueEventListener
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /*
   SCREEN 17 · Other profile
-  Someone else's live profile: pictures, bio, friend + mutual counts and the Add friend → Requested → Friends button.
+  Someone else's profile from users/profile.php (saved in SQLite for offline): pictures, bio, friend + mutual
+  counts and the Add friend → Requested → Friends button.
  */
 class OtherProfileActivity : AppCompatActivity() {
 
@@ -40,24 +36,18 @@ class OtherProfileActivity : AppCompatActivity() {
         const val EXTRA_UID = "extra_uid"
     }
 
-    private val db = FirebaseDatabase.getInstance()
     private lateinit var me: String
     private lateinit var otherUid: String
     private var otherName = ""
     private var otherColor = 0
 
     private lateinit var tracker: Friends.Tracker
-    private var theirFriends = listOf<String>()
-
-    // People already loaded for the mutual friends row (uid → Person)
-    private val loadedPeople = mutableMapOf<String, Person>()
+    private var profile: JSONObject? = null
 
     private lateinit var tvCounts: TextView
     private lateinit var llAddFriend: View
     private lateinit var ivAddFriend: ImageView
     private lateinit var tvAddFriend: TextView
-
-    private val listeners = mutableListOf<Pair<DatabaseReference, ValueEventListener>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,13 +59,13 @@ class OtherProfileActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
+        val myId = Account.userId
         val uid = intent.getStringExtra(EXTRA_UID)
-        if (user == null || uid == null) {
+        if (myId == null || uid == null) {
             finish()
             return
         }
-        me = user.uid
+        me = myId
         otherUid = uid
 
         // Tapping your own name somewhere opens your own Profile instead
@@ -112,78 +102,71 @@ class OtherProfileActivity : AppCompatActivity() {
             startActivity(chat)
         }
 
-        // My friends / requests: the button and the mutual count follow them live
-        tracker = Friends.Tracker(me) {
-            styleFriendButton()
-            showCounts()
-        }
+        // Whatever is saved about this person shows at once (offline too)
+        LocalDb.user(otherUid)?.let { showPerson(it.name, it.photo, it.cover, it.bio, it.createdAt) }
+
+        // My friends / requests: the button follows them at once; counts reload from the server
+        tracker = Friends.Tracker(me) { styleFriendButton() }
         tracker.start()
-
-        listenToProfile()
-        listenToCover()
-        listenToTheirFriends()
+        Changes.listen(this, Changes.FRIENDS) { load() }
+        load()
     }
 
-    // users/{uid}: name, picture, bio, join date
-    private fun listenToProfile() {
-        listen(Session.usersRef().child(otherUid)) { snapshot ->
-            otherName = Session.displayName(snapshot)
-            findViewById<TextView>(R.id.tv_other_top_name).text = otherName
-            findViewById<TextView>(R.id.tv_other_name).text = otherName
-
-            val avatar = findViewById<TextView>(R.id.tv_other_avatar)
-            avatar.text = Session.initialsOf(otherName)
-            avatar.backgroundTintList = ColorStateList.valueOf(otherColor)
-            ImageUtils.showPhoto(findViewById(R.id.iv_other_avatar), snapshot.child("photo").getValue(String::class.java))
-
-            val bio = snapshot.child("bio").getValue(String::class.java) ?: ""
-            val tvBio = findViewById<TextView>(R.id.tv_other_bio)
-            tvBio.text = bio
-            tvBio.visibility = if (bio.isEmpty()) View.GONE else View.VISIBLE
-
-            val joinedRow = findViewById<View>(R.id.ll_other_detail_3)
-            val createdAt = snapshot.child("createdAt").getValue(Long::class.java)
-            if (createdAt == null) {
-                joinedRow.visibility = View.GONE
-            } else {
-                val month = SimpleDateFormat("MMMM yyyy", Locale.US).format(Date(createdAt))
-                findViewById<TextView>(R.id.tv_other_joined).text = getString(R.string.profile_joined_format, month)
-                joinedRow.visibility = View.VISIBLE
+    private fun load() {
+        Remote.load("profile:$otherUid", "users/profile.php", mapOf("id" to otherUid), tag = this) { json, _ ->
+            profile = json
+            json.optJSONObject("user")?.let { user ->
+                LocalDb.saveUser(user)
+                showPerson(
+                    user.optString("name"), user.stringOrNull("photo"), user.stringOrNull("cover"),
+                    user.stringOrNull("bio") ?: "", user.optLong("created_at")
+                )
             }
+            showCounts(json)
         }
     }
 
-    // covers/{uid}: their cover photo, or the default art
-    private fun listenToCover() {
-        listen(db.getReference("covers").child(otherUid)) { snapshot ->
-            val cover = ImageUtils.decode(snapshot.getValue(String::class.java))
-            val ivCover = findViewById<ImageView>(R.id.iv_other_cover)
-            if (cover != null) ivCover.setImageBitmap(cover) else ivCover.setImageResource(R.drawable.art_cover_other)
-        }
-    }
+    // Name, pictures, bio, join date
+    private fun showPerson(name: String, photo: String?, cover: String?, bio: String, createdAt: Long) {
+        otherName = name
+        findViewById<TextView>(R.id.tv_other_top_name).text = otherName
+        findViewById<TextView>(R.id.tv_other_name).text = otherName
 
-    // friends/{uid}: their friend list, for the friend count and mutual friends
-    private fun listenToTheirFriends() {
-        listen(db.getReference("friends").child(otherUid)) { snapshot ->
-            theirFriends = snapshot.children.mapNotNull { it.key }
-            showCounts()
+        val avatar = findViewById<TextView>(R.id.tv_other_avatar)
+        avatar.text = Session.initialsOf(otherName)
+        avatar.backgroundTintList = ColorStateList.valueOf(otherColor)
+        Media.showAvatar(findViewById(R.id.iv_other_avatar), photo)
+        // Their cover photo, or the default art
+        Media.load(findViewById(R.id.iv_other_cover), cover, R.drawable.art_cover_other)
+
+        val tvBio = findViewById<TextView>(R.id.tv_other_bio)
+        tvBio.text = bio
+        tvBio.visibility = if (bio.isEmpty()) View.GONE else View.VISIBLE
+
+        val joinedRow = findViewById<View>(R.id.ll_other_detail_3)
+        if (createdAt <= 0L) {
+            joinedRow.visibility = View.GONE
+        } else {
+            val month = SimpleDateFormat("MMMM yyyy", Locale.US).format(Date(createdAt))
+            findViewById<TextView>(R.id.tv_other_joined).text = getString(R.string.profile_joined_format, month)
+            joinedRow.visibility = View.VISIBLE
         }
     }
 
     // "1,204 friends · 38 mutual" with the numbers bold and dark
-    private fun showCounts() {
-        val total = theirFriends.size
-        val mutualIds = theirFriends.filter { it in tracker.friends }
+    private fun showCounts(json: JSONObject) {
+        val total = json.optInt("friend_count")
+        val mutualCount = json.optInt("mutual_count")
 
         val friendsText = resources.getQuantityString(R.plurals.friends_count, total, total)
-        val mutualText = getString(R.string.other_mutual_count, mutualIds.size)
+        val mutualText = getString(R.string.other_mutual_count, mutualCount)
         val text = SpannableStringBuilder(friendsText).append(" · ").append(mutualText)
         boldDark(text, 0, total.toString().length)
         val mutualStart = friendsText.length + 3
-        boldDark(text, mutualStart, mutualStart + mutualIds.size.toString().length)
+        boldDark(text, mutualStart, mutualStart + mutualCount.toString().length)
         tvCounts.text = text
 
-        showMutualRow(mutualIds)
+        showMutualRow(json.optJSONArray("mutual").objects().map { Person.from(it) }, mutualCount)
     }
 
     private fun boldDark(text: SpannableStringBuilder, start: Int, end: Int) {
@@ -195,36 +178,16 @@ class OtherProfileActivity : AppCompatActivity() {
     }
 
     // Up to three small circles + "Friends with Aisha, Lina and 36 others"
-    private fun showMutualRow(mutualIds: List<String>) {
+    private fun showMutualRow(shown: List<Person>, mutualCount: Int) {
         val row = findViewById<View>(R.id.ll_mutual_friends)
-        if (mutualIds.isEmpty()) {
+        if (mutualCount == 0 || shown.isEmpty()) {
             row.visibility = View.GONE
-            return
-        }
-
-        // Load any mutual friends we haven't loaded yet, then come back here
-        val shown = mutualIds.take(3)
-        val missing = shown.filter { it !in loadedPeople }
-        if (missing.isNotEmpty()) {
-            var waiting = missing.size
-            for (id in missing) {
-                Session.usersRef().child(id).addListenerForSingleValueEvent(object : ValueEventListener {
-                    override fun onDataChange(snapshot: DataSnapshot) {
-                        Person.from(snapshot)?.let { loadedPeople[id] = it }
-                        if (--waiting == 0) showMutualRow(mutualIds)
-                    }
-
-                    override fun onCancelled(error: DatabaseError) {
-                        if (--waiting == 0) showMutualRow(mutualIds)
-                    }
-                })
-            }
             return
         }
 
         val circles = listOf<TextView>(findViewById(R.id.tv_mutual_1), findViewById(R.id.tv_mutual_2), findViewById(R.id.tv_mutual_3))
         for ((i, circle) in circles.withIndex()) {
-            val person = shown.getOrNull(i)?.let { loadedPeople[it] }
+            val person = shown.getOrNull(i)
             if (person == null) {
                 circle.visibility = View.GONE
             } else {
@@ -235,11 +198,11 @@ class OtherProfileActivity : AppCompatActivity() {
             }
         }
 
-        val names = shown.mapNotNull { loadedPeople[it]?.name?.let(TextUtils::htmlEncode) }
+        val names = shown.map { TextUtils.htmlEncode(it.name) }
         val html = when {
             names.size == 1 -> getString(R.string.mutual_one, names[0])
-            mutualIds.size == 2 && names.size == 2 -> getString(R.string.mutual_two, names[0], names[1])
-            names.size >= 2 -> getString(R.string.mutual_many, names[0], names[1], mutualIds.size - 2)
+            mutualCount == 2 && names.size == 2 -> getString(R.string.mutual_two, names[0], names[1])
+            names.size >= 2 -> getString(R.string.mutual_many, names[0], names[1], mutualCount - 2)
             else -> ""
         }
         findViewById<TextView>(R.id.tv_mutual_text).text = HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY)
@@ -272,19 +235,9 @@ class OtherProfileActivity : AppCompatActivity() {
         }
     }
 
-    // Adds a live listener and remembers it so it can be removed later
-    private fun listen(ref: DatabaseReference, onChange: (DataSnapshot) -> Unit) {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) = onChange(snapshot)
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        ref.addValueEventListener(listener)
-        listeners.add(ref to listener)
-    }
-
     override fun onDestroy() {
         super.onDestroy()
-        for ((ref, listener) in listeners) ref.removeEventListener(listener)
+        Api.cancel(this)
         if (::tracker.isInitialized) tracker.stop()
     }
 }

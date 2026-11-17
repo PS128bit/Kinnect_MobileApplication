@@ -2,6 +2,8 @@ package com.teamsupernova.i230853_i230707
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
@@ -12,20 +14,17 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.Query
-import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 18 · Notifications
-  Live notifications (New / Earlier) from notifications/{uid}. Friend requests can be confirmed or deleted here.
+  Notifications (New / Earlier) from notifications/list.php, saved in SQLite so they show offline.
+  Friend requests can be confirmed or deleted here.
  */
 class NotificationsActivity : AppCompatActivity() {
 
     companion object {
         private const val PAGE_SIZE = 30
+        private const val POLL_MS = 10_000L
     }
 
     private lateinit var me: String
@@ -36,8 +35,6 @@ class NotificationsActivity : AppCompatActivity() {
     private lateinit var tvEmpty: TextView
     private lateinit var btnSeePrevious: Button
 
-    private val people = mutableMapOf<String, Person>()
-
     // Unread when the user opened this screen: they stay under "New" until the user leaves and comes back
     private val newIds = mutableSetOf<String>()
     private var latestNotices = listOf<Notice>()
@@ -45,8 +42,16 @@ class NotificationsActivity : AppCompatActivity() {
 
     // How many of the latest notifications to show; "See previous" adds another page
     private var limit = PAGE_SIZE
-    private var query: Query? = null
-    private var listener: ValueEventListener? = null
+    private var hasMore = false
+
+    // New notifications show up while the tab is open (the server is asked again every few seconds)
+    private val handler = Handler(Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, POLL_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,12 +65,12 @@ class NotificationsActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
+        val myId = Account.userId
+        if (myId == null) {
             Session.openFresh(this, LoginActivity::class.java)
             return
         }
-        me = user.uid
+        me = myId
 
         // Top tab bar
         TabBar.setup(this, NotificationsActivity::class.java)
@@ -91,48 +96,29 @@ class NotificationsActivity : AppCompatActivity() {
 
         btnSeePrevious.setOnClickListener {
             limit += PAGE_SIZE
-            listen()
+            refresh()
         }
 
-        listen()
+        // Saved notifications first; the list is redrawn whenever new ones are saved
+        Changes.listen(this, Changes.NOTIFICATIONS) { onNotifications() }
+        onNotifications()
     }
 
-    // The newest notifications: push ids sort by time, so orderByKey + limitToLast = the latest ones
-    private fun listen() {
-        stopListening()
-        val latest = NotificationStore.ref(me).orderByKey().limitToLast(limit)
-        val newListener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) = onNotifications(snapshot)
-            override fun onCancelled(error: DatabaseError) {}
+    private fun refresh() {
+        NotificationStore.refresh(limit, tag = this) { more ->
+            hasMore = more
+            btnSeePrevious.visibility = if (hasMore) View.VISIBLE else View.GONE
         }
-        latest.addValueEventListener(newListener)
-        query = latest
-        listener = newListener
     }
 
-    private fun stopListening() {
-        val oldListener = listener ?: return
-        query?.removeEventListener(oldListener)
-        listener = null
-    }
-
-    private fun onNotifications(snapshot: DataSnapshot) {
-        latestNotices = snapshot.children.mapNotNull { Notice.from(it) }.reversed()
+    private fun onNotifications() {
+        latestNotices = NotificationStore.all()
 
         // Unread ones go under "New". They're marked read only while the user is looking at this tab.
         val unread = latestNotices.filter { !it.read }
         newIds.addAll(unread.map { it.id })
-        if (isOnScreen) markRead(unread)
-
-        btnSeePrevious.visibility = if (snapshot.childrenCount >= limit) View.VISIBLE else View.GONE
-        val notices = latestNotices
-        loadPeople(notices.map { it.fromUid }) { showRows(notices) }
-    }
-
-    // read = true clears the bell badge on every tab
-    private fun markRead(notices: List<Notice>) {
-        if (notices.isEmpty()) return
-        NotificationStore.ref(me).updateChildren(notices.associate { "${it.id}/read" to true })
+        if (isOnScreen) NotificationStore.markRead(unread.map { it.id })
+        showRows(latestNotices)
     }
 
     // Each time the tab is opened: what arrived since last time becomes "New", the rest moves to "Earlier"
@@ -143,17 +129,19 @@ class NotificationsActivity : AppCompatActivity() {
         val unread = latestNotices.filter { !it.read }
         newIds.clear()
         newIds.addAll(unread.map { it.id })
-        markRead(unread)
-        val notices = latestNotices
-        if (notices.isNotEmpty()) loadPeople(notices.map { it.fromUid }) { showRows(notices) }
+        NotificationStore.markRead(unread.map { it.id })
+        showRows(latestNotices)
+        handler.post(poll)
     }
 
     override fun onPause() {
         super.onPause()
         isOnScreen = false
+        handler.removeCallbacks(poll)
     }
 
     private fun showRows(notices: List<Notice>) {
+        val people = LocalDb.users(notices.map { it.fromUid })
         rows.clear()
         val fresh = notices.filter { it.id in newIds }
         val earlier = notices.filter { it.id !in newIds }
@@ -169,35 +157,11 @@ class NotificationsActivity : AppCompatActivity() {
         tvEmpty.visibility = if (notices.isEmpty()) View.VISIBLE else View.GONE
     }
 
-    // Loads any people not loaded yet, then runs done()
-    private fun loadPeople(ids: Collection<String>, done: () -> Unit) {
-        val missing = ids.filter { it !in people }.distinct()
-        if (missing.isEmpty()) {
-            done()
-            return
-        }
-        var waiting = missing.size
-        for (id in missing) {
-            Session.usersRef().child(id).addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    if (snapshot.exists()) Person.from(snapshot)?.let { people[id] = it }
-                    if (--waiting == 0) done()
-                }
-
-                override fun onCancelled(error: DatabaseError) {
-                    if (--waiting == 0) done()
-                }
-            })
-        }
-    }
-
     // "..." → remove this notification
     private fun confirmRemove(notice: Notice) {
         AlertDialog.Builder(this)
             .setTitle(R.string.notif_remove)
-            .setPositiveButton(R.string.friend_remove) { _, _ ->
-                NotificationStore.ref(me).child(notice.id).removeValue()
-            }
+            .setPositiveButton(R.string.friend_remove) { _, _ -> NotificationStore.delete(notice.id) }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
@@ -226,7 +190,8 @@ class NotificationsActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        stopListening()
+        handler.removeCallbacks(poll)
+        Api.cancel(this)
         if (::tracker.isInitialized) tracker.stop()
     }
 }

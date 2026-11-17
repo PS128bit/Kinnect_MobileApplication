@@ -47,21 +47,24 @@ object TabBar {
         }
     }
 
-    // Bell badge = number of unread notifications; chats badge = conversations with unread messages. Both live.
+    // Bell badge = number of unread notifications (SQLite, refreshed from the server each time the tab shows).
+    // Chats badge = conversations with unread messages (still the Realtime Database until Chats moves over).
     private fun showBadges(activity: AppCompatActivity) {
         val bellBadge = activity.findViewById<TextView>(R.id.tv_badge_notifications)
         val chatsBadge = activity.findViewById<TextView>(R.id.tv_badge_chats)
-        setBadge(bellBadge, 0)
+        setBadge(bellBadge, NotificationStore.unreadCount())
         setBadge(chatsBadge, 0)
 
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
-        val unread = NotificationStore.ref(uid).orderByChild("read").equalTo(false)
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) = setBadge(bellBadge, snapshot.childrenCount.toInt())
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        unread.addValueEventListener(listener)
+        Changes.listen(activity, Changes.NOTIFICATIONS) { setBadge(bellBadge, NotificationStore.unreadCount()) }
+        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onResume(owner: LifecycleOwner) {
+                NotificationStore.refreshUnread(tag = activity) { count -> setBadge(bellBadge, count) }
+            }
 
+            override fun onDestroy(owner: LifecycleOwner) = Api.cancel(activity)
+        })
+
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         val chats = ChatStore.userChats(uid)
         val chatsListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) = setBadge(chatsBadge,
@@ -73,7 +76,6 @@ object TabBar {
         // Stop listening when the screen is destroyed
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
-                unread.removeEventListener(listener)
                 chats.removeEventListener(chatsListener)
             }
         })

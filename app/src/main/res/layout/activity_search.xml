@@ -83,7 +83,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Filter chips; HorizontalScrollView lets them scroll sideways (Marketplace is cut off) -->
+    <!-- Filter chips: Everyone / Friends / Requests (HorizontalScrollView, same chip style as the design) -->
     <HorizontalScrollView
         android:id="@+id/hsv_search_filters"
         android:layout_width="match_parent"
@@ -101,7 +101,7 @@
 
             <!-- Selected chip: light teal with teal text -->
             <TextView
-                android:id="@+id/tv_filter_all"
+                android:id="@+id/tv_filter_everyone"
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
                 android:background="@drawable/bg_pill"
@@ -109,14 +109,14 @@
                 android:gravity="center"
                 android:paddingStart="15dp"
                 android:paddingEnd="15dp"
-                android:text="@string/filter_all"
+                android:text="@string/filter_everyone"
                 android:textColor="@color/kinnect_teal"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
             <!-- Chip -->
             <TextView
-                android:id="@+id/tv_filter_people"
+                android:id="@+id/tv_filter_friends"
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
                 android:layout_marginStart="8dp"
@@ -125,14 +125,14 @@
                 android:gravity="center"
                 android:paddingStart="15dp"
                 android:paddingEnd="15dp"
-                android:text="@string/filter_people"
+                android:text="@string/filter_friends"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
             <!-- Chip -->
             <TextView
-                android:id="@+id/tv_filter_posts"
+                android:id="@+id/tv_filter_requests"
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
                 android:layout_marginStart="8dp"
@@ -141,39 +141,7 @@
                 android:gravity="center"
                 android:paddingStart="15dp"
                 android:paddingEnd="15dp"
-                android:text="@string/filter_posts"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <!-- Chip -->
-            <TextView
-                android:id="@+id/tv_filter_groups"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_pill"
-                android:backgroundTint="@color/pill_grey"
-                android:gravity="center"
-                android:paddingStart="15dp"
-                android:paddingEnd="15dp"
-                android:text="@string/filter_groups"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <!-- Chip -->
-            <TextView
-                android:id="@+id/tv_filter_marketplace"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_pill"
-                android:backgroundTint="@color/pill_grey"
-                android:gravity="center"
-                android:paddingStart="15dp"
-                android:paddingEnd="15dp"
-                android:text="@string/tab_marketplace"
+                android:text="@string/filter_requests"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />

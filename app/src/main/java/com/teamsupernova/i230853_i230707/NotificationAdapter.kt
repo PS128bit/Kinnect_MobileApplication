@@ -15,8 +15,7 @@ import androidx.core.text.HtmlCompat
 import androidx.recyclerview.widget.RecyclerView
 
 /*
-  ADAPTER · Notifications
-  Two kinds of rows: section headings ("New", "Earlier") and notifications (item_notification).
+  Notifications list. Two kinds of rows: section headings ("New", "Earlier") and notifications (item_notification).
  */
 class NotificationAdapter(
     private val rows: List<Row>,
@@ -84,7 +83,7 @@ class NotificationAdapter(
         holder.tvInitials.text = Session.initialsOf(name)
         holder.tvInitials.backgroundTintList =
             ColorStateList.valueOf(ContextCompat.getColor(context, Session.avatarColor(notice.fromUid)))
-        ImageUtils.showPhoto(holder.ivPhoto, row.person?.photo)
+        Media.showAvatar(holder.ivPhoto, row.person?.photo)
 
         // Small badge on the avatar shows what kind of notification it is
         val (icon, badgeColor) = badgeFor(notice.type)

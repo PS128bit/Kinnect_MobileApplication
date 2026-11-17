@@ -13,12 +13,14 @@ import androidx.recyclerview.widget.RecyclerView
 
 /*
   Search result rows (item_search_person): avatar, name, "@username · mutual friends" and the friend button.
+  A friend change made offline shows "Waiting to sync" until the server confirms it.
  */
 class PeopleAdapter(
     private val people: List<Person>,
     private val stateOf: (String) -> Friends.State,
     private val onClick: (Person) -> Unit,
-    private val onAction: (Person) -> Unit
+    private val onAction: (Person) -> Unit,
+    private val isPending: (String) -> Boolean = { false }
 ) : RecyclerView.Adapter<PeopleAdapter.ViewHolder>() {
 
     // Holds the row's views so findViewById runs once per row, not on every scroll
@@ -45,10 +47,10 @@ class PeopleAdapter(
         holder.tvInitials.text = Session.initialsOf(person.name)
         holder.tvInitials.backgroundTintList =
             ColorStateList.valueOf(ContextCompat.getColor(context, Session.avatarColor(person.uid)))
-        ImageUtils.showPhoto(holder.ivPhoto, person.photo)
+        Media.showAvatar(holder.ivPhoto, person.photo)
 
         val state = stateOf(person.uid)
-        holder.tvSubtitle.text = subtitle(context, person, state)
+        holder.tvSubtitle.text = subtitle(context, person, state, isPending(person.uid))
         styleButton(context, holder.ivAction, state)
 
         holder.itemView.setOnClickListener { onClick(person) }
@@ -56,8 +58,9 @@ class PeopleAdapter(
     }
 
     // "Friends · @omar.farooq · 3 mutual friends"
-    private fun subtitle(context: Context, person: Person, state: Friends.State): String {
+    private fun subtitle(context: Context, person: Person, state: Friends.State, pending: Boolean): String {
         val parts = mutableListOf<String>()
+        if (pending) parts.add(context.getString(R.string.pending_sync))
         if (state == Friends.State.FRIENDS) parts.add(context.getString(R.string.search_sub_friends))
         if (person.username.isNotEmpty()) parts.add("@${person.username}")
         if (person.mutual > 0) {
