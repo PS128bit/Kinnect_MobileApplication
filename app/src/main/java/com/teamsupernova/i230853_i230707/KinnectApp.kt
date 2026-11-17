@@ -5,9 +5,10 @@ import android.app.Application
 import android.os.Bundle
 
 /*
-  The app itself (android:name in the manifest). Counts the screens on display, so you're online
-  while any Kinnect screen is open and offline as soon as the app goes to the background.
-  Also sets up the notification channel for push notifications and watches for incoming calls.
+  The app itself (android:name in the manifest). Starts the web services client, the saved session,
+  the SQLite cache and the connection watcher, and sends anything still queued from last time.
+  Counts the screens on display, so you're online while any Kinnect screen is open and offline as soon as
+  the app goes to the background. Also sets up the notification channel and watches for incoming calls.
  */
 class KinnectApp : Application() {
 
@@ -26,7 +27,12 @@ class KinnectApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Api.init(this)
+        Account.init(this)
+        LocalDb.init(this)
+        Net.init(this)
         Push.createChannel(this)
+        Sync.kick()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 if (startedScreens++ == 0) {

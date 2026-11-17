@@ -16,22 +16,15 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.FirebaseTooManyRequestsException
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.ValueEventListener
+import org.json.JSONObject
 
 /*
   SCREEN 02 · Log in
-  Email + password sign in with Firebase Auth. Recent login card shows the last account on this device.
+  Email + password sign in through auth/login.php; the session token it returns is saved encrypted on the phone.
+  Recent login card shows the last account on this device.
  */
 class LoginActivity : AppCompatActivity() {
 
-    private lateinit var auth: FirebaseAuth
     private lateinit var prefs: SharedPreferences
     private lateinit var etEmail: EditText
     private lateinit var etPassword: EditText
@@ -48,7 +41,6 @@ class LoginActivity : AppCompatActivity() {
             insets
         }
 
-        auth = FirebaseAuth.getInstance()
         prefs = getSharedPreferences(Session.PREFS, MODE_PRIVATE)
         etEmail = findViewById(R.id.et_email)
         etPassword = findViewById(R.id.et_password)
@@ -127,59 +119,47 @@ class LoginActivity : AppCompatActivity() {
         }
 
         btnLogIn.isEnabled = false
-        auth.signInWithEmailAndPassword(email, password).addOnCompleteListener(this) { task ->
-            if (task.isSuccessful) {
-                onSignedIn(email)
+        val body = JSONObject().put("email", email).put("password", password)
+        Api.post("auth/login.php", body, tag = this) { result ->
+            val user = result.json?.optJSONObject("user")
+            val token = result.json?.stringOrNull("token")
+            if (result.ok && user != null && token != null) {
+                onSignedIn(email, token, user)
             } else {
                 btnLogIn.isEnabled = true
-                toast(getString(errorMessage(task.exception)))
+                toast(if (result.status == 0) Api.connectionError(this, result) else getString(errorMessage(result)))
             }
         }
     }
 
-    // Signed in: remember the account for the Recent login card, mark online, then Home or setup
-    private fun onSignedIn(email: String) {
-        val uid = auth.currentUser?.uid ?: return
-        val userRef = Session.usersRef().child(uid)
-
-        userRef.addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                prefs.edit {
-                    putString(Session.KEY_LAST_EMAIL, email)
-                    putString(Session.KEY_LAST_NAME, Session.displayName(snapshot))
-                }
-                userRef.child("online").setValue(true)
-                Session.openHomeOrSetup(this@LoginActivity, snapshot)
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                Session.openFresh(this@LoginActivity, HomeActivity::class.java)
-            }
-        })
+    // Signed in: save the session, remember the account for the Recent login card, then Home or setup
+    private fun onSignedIn(email: String, token: String, user: JSONObject) {
+        // A different account than last time: nothing of the old one may show
+        if (Account.userId != user.optString("id")) LocalDb.clearAll()
+        Account.signIn(token, user)
+        LocalDb.saveUser(user)
+        prefs.edit {
+            putString(Session.KEY_LAST_EMAIL, email)
+            putString(Session.KEY_LAST_NAME, user.optString("name"))
+        }
+        Session.openHomeOrSetup(this)
     }
 
-    // "Forgot password?" → Firebase emails a reset link to the typed address
+    // "Forgot password?": there's no email service on our server, so the user is told how to get help
     private fun sendPasswordReset() {
         val email = etEmail.text.toString().trim()
         if (email.isEmpty()) {
             toast(getString(R.string.login_reset_need_email))
             return
         }
-        auth.sendPasswordResetEmail(email).addOnCompleteListener(this) { task ->
-            if (task.isSuccessful) {
-                toast(getString(R.string.login_reset_sent, email))
-            } else {
-                toast(getString(errorMessage(task.exception)))
-            }
-        }
+        toast(getString(R.string.login_reset_unavailable))
     }
 
-    // Turns Firebase's error into a message the user understands
-    private fun errorMessage(e: Exception?): Int = when (e) {
-        is FirebaseAuthInvalidUserException -> R.string.login_error_no_account
-        is FirebaseAuthInvalidCredentialsException -> R.string.login_error_wrong
-        is FirebaseNetworkException -> R.string.error_no_internet
-        is FirebaseTooManyRequestsException -> R.string.login_error_too_many
+    // Turns the server's error into a message the user understands
+    private fun errorMessage(result: Api.Result): Int = when {
+        result.status == 0 -> R.string.error_no_internet
+        result.error == "wrong_credentials" -> R.string.login_error_wrong
+        result.status >= 500 -> R.string.error_server
         else -> R.string.error_generic
     }
 

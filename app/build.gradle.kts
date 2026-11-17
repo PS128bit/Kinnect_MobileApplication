@@ -26,6 +26,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "AGORA_APP_ID", "\"${localProps.getProperty("agora.appId", "")}\"")
         buildConfigField("String", "AGORA_APP_CERTIFICATE", "\"${localProps.getProperty("agora.appCertificate", "")}\"")
+        // Address of the PHP web services (XAMPP on the laptop). Set api.baseUrl in local.properties,
+        // e.g. http://192.168.1.5/kinnect/ — 10.0.2.2 is the laptop as seen from the Android emulator.
+        buildConfigField("String", "API_BASE_URL", "\"${localProps.getProperty("api.baseUrl", "http://10.0.2.2/kinnect/")}\"")
     }
 
     buildTypes {
@@ -53,6 +56,12 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("io.agora.rtc:full-rtc-basic:4.5.0")
+
+    // Web services, image loading, background sync and the encrypted session token
+    implementation("com.android.volley:volley:1.2.1")
+    implementation("com.github.bumptech.glide:glide:4.16.0")
+    implementation("androidx.work:work-runtime:2.9.1")
+    implementation("androidx.security:security-crypto:1.0.0")
 
 
     implementation(libs.androidx.activity.ktx)

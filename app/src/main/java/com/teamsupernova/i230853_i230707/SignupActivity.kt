@@ -24,23 +24,18 @@ import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
-import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.FirebaseAuthUserCollisionException
-import com.google.firebase.auth.FirebaseAuthWeakPasswordException
-import com.google.firebase.database.ServerValue
+import org.json.JSONObject
 import java.text.DateFormatSymbols
 import java.util.Calendar
 import java.util.Locale
 
 /*
   SCREEN 03 · Sign up
-  Creates the Firebase Auth account, saves the user to the Realtime Database, then opens profile setup.
+  Creates the account through auth/signup.php (the server hashes the password), saves the session it returns,
+  then opens profile setup.
  */
 class SignupActivity : AppCompatActivity() {
 
-    private lateinit var auth: FirebaseAuth
     private lateinit var btnCreate: Button
     private lateinit var tvBirthDay: TextView
     private lateinit var tvBirthMonth: TextView
@@ -60,7 +55,6 @@ class SignupActivity : AppCompatActivity() {
             insets
         }
 
-        auth = FirebaseAuth.getInstance()
         btnCreate = findViewById(R.id.btn_signup_create)
 
         findViewById<ImageView>(R.id.iv_signup_back).setOnClickListener { finish() }
@@ -137,46 +131,36 @@ class SignupActivity : AppCompatActivity() {
         }
     }
 
-    // Firebase Auth creates the account (it also rejects emails that are already registered)
+    // The server creates the account (it also rejects emails that are already registered) and signs us in
     private fun createAccount(firstName: String, lastName: String, email: String, password: String, gender: String) {
         btnCreate.isEnabled = false
-        auth.createUserWithEmailAndPassword(email, password).addOnCompleteListener(this) { task ->
-            val uid = auth.currentUser?.uid
-            if (!task.isSuccessful || uid == null) {
-                btnCreate.isEnabled = true
-                toast(getString(errorMessage(task.exception)))
-                return@addOnCompleteListener
-            }
-            saveUser(uid, firstName, lastName, email, gender)
-        }
-    }
-
-    // Saves the new user under users/{uid}. The password is NOT stored here — Firebase Auth keeps it.
-    private fun saveUser(uid: String, firstName: String, lastName: String, email: String, gender: String) {
-        val fullName = "$firstName $lastName"
         val b = birthday!!
-        val user = mapOf(
-            "uid" to uid,
-            "firstName" to firstName,
-            "lastName" to lastName,
-            "name" to fullName,
-            "nameLower" to fullName.lowercase(),
-            "email" to email,
-            "gender" to gender,
-            "birthday" to String.format(
+        val body = JSONObject()
+            .put("first_name", firstName)
+            .put("last_name", lastName)
+            .put("email", email)
+            .put("password", password)
+            .put("gender", gender)
+            .put("birthday", String.format(
                 Locale.US, "%04d-%02d-%02d",
                 b.get(Calendar.YEAR), b.get(Calendar.MONTH) + 1, b.get(Calendar.DAY_OF_MONTH)
-            ),
-            "online" to true,
-            "createdAt" to ServerValue.TIMESTAMP
-        )
+            ))
 
-        Session.usersRef().child(uid).setValue(user).addOnCompleteListener(this) { task ->
-            if (!task.isSuccessful) toast(getString(R.string.error_save_profile))
+        Api.post("auth/signup.php", body, tag = this) { result ->
+            val user = result.json?.optJSONObject("user")
+            val token = result.json?.stringOrNull("token")
+            if (!result.ok || user == null || token == null) {
+                btnCreate.isEnabled = true
+                toast(if (result.status == 0) Api.connectionError(this, result) else getString(errorMessage(result)))
+                return@post
+            }
 
+            LocalDb.clearAll()
+            Account.signIn(token, user)
+            LocalDb.saveUser(user)
             getSharedPreferences(Session.PREFS, MODE_PRIVATE).edit {
                 putString(Session.KEY_LAST_EMAIL, email)
-                putString(Session.KEY_LAST_NAME, fullName)
+                putString(Session.KEY_LAST_NAME, user.optString("name"))
             }
             toast(getString(R.string.signup_success))
 
@@ -230,11 +214,12 @@ class SignupActivity : AppCompatActivity() {
         tvStrength.setTextColor(color)
     }
 
-    private fun errorMessage(e: Exception?): Int = when (e) {
-        is FirebaseAuthUserCollisionException -> R.string.signup_error_email_taken
-        is FirebaseAuthWeakPasswordException -> R.string.signup_error_password_short
-        is FirebaseAuthInvalidCredentialsException -> R.string.signup_error_email
-        is FirebaseNetworkException -> R.string.error_no_internet
+    private fun errorMessage(result: Api.Result): Int = when {
+        result.status == 0 -> R.string.error_no_internet
+        result.error == "email_taken" -> R.string.signup_error_email_taken
+        result.error == "password_too_short" -> R.string.signup_error_password_short
+        result.error == "bad_email" -> R.string.signup_error_email
+        result.status >= 500 -> R.string.error_server
         else -> R.string.error_generic
     }
 

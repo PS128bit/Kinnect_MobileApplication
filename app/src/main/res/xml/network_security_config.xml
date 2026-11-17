@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The web services run on XAMPP over plain HTTP (http://<laptop-ip>/kinnect/), so cleartext must be allowed.
+     Firebase, Agora and other HTTPS traffic is unaffected. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
