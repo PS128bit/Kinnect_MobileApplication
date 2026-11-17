@@ -1,6 +1,7 @@
 package com.teamsupernova.i230853_i230707
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -15,17 +16,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.MutableData
-import com.google.firebase.database.Transaction
-import com.google.firebase.database.ValueEventListener
+import java.io.File
 
 /*
   SCREEN 16 · Edit profile
-  Change profile picture, cover photo, name, unique username and bio. Also the first-time setup step after Sign up.
+  Change profile picture, cover photo, name, unique username and bio through users/update.php (the server checks
+  the username is free and stores the pictures). Also the first-time setup step after Sign up.
  */
 class EditProfileActivity : AppCompatActivity() {
 
@@ -38,15 +34,13 @@ class EditProfileActivity : AppCompatActivity() {
     // 3–20 characters: lowercase letters, numbers, dot and underscore
     private val usernamePattern = Regex("^[a-z0-9._]{3,20}$")
 
-    private val db = FirebaseDatabase.getInstance()
     private lateinit var uid: String
     private var isFirstTime = false
-    private var oldUsername = ""
-    private var loaded = false
+    private var saving = false
 
-    // New pictures picked on this screen, saved only when the user taps Save
-    private var pendingPhoto: String? = null
-    private var pendingCover: String? = null
+    // New pictures picked on this screen (shrunk JPEG files), uploaded only when the user taps Save
+    private var pendingPhoto: File? = null
+    private var pendingCover: File? = null
 
     private lateinit var etName: EditText
     private lateinit var etUsername: EditText
@@ -79,12 +73,12 @@ class EditProfileActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
+        val myId = Account.userId
+        if (myId == null) {
             Session.openFresh(this, LoginActivity::class.java)
             return
         }
-        uid = user.uid
+        uid = myId
         isFirstTime = intent.getBooleanExtra(EXTRA_IS_FIRST_TIME, false)
 
         etName = findViewById(R.id.et_edit_name)
@@ -123,72 +117,52 @@ class EditProfileActivity : AppCompatActivity() {
 
         tvSave.setOnClickListener { save() }
 
-        loadProfile(user.email ?: "")
+        loadProfile()
     }
 
-    // Fills the form from users/{uid} and covers/{uid}, replacing the design's sample values
-    private fun loadProfile(email: String) {
-        tvSave.isEnabled = false
-        for (field in listOf(etName, etUsername, etWebsite, etBio, etPhone)) field.setText("")
+    // Fills the form from the saved profile (works offline), replacing the design's sample values
+    private fun loadProfile() {
+        val me = Account.me
+        val email = me?.optString("email") ?: ""
+        val name = me?.optString("name") ?: ""
+        etName.setText(name)
+        tvAvatar.text = Session.initialsOf(name)
+        Media.showAvatar(ivAvatar, me?.stringOrNull("photo"))
+        me?.stringOrNull("cover")?.let { Media.load(ivCover, it, R.drawable.art_cover_me) }
+
+        val username = me?.stringOrNull("username") ?: ""
+        // No username yet → suggest one from the email, e.g. "anas.ktk@mail.com" → "anas.ktk"
+        etUsername.setText(username.ifEmpty { suggestUsername(email) })
+        etBio.setText(me?.stringOrNull("bio") ?: "")
+        etWebsite.setText(me?.stringOrNull("website") ?: "")
         etEmail.setText(email)
-        tvGender.text = ""
-
-        Session.usersRef().child(uid).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val name = Session.displayName(snapshot)
-                etName.setText(name)
-                tvAvatar.text = Session.initialsOf(name)
-                ImageUtils.showPhoto(ivAvatar, snapshot.child("photo").getValue(String::class.java))
-
-                oldUsername = snapshot.child("username").getValue(String::class.java) ?: ""
-                // No username yet → suggest one from the email, e.g. "anas.ktk@mail.com" → "anas.ktk"
-                etUsername.setText(oldUsername.ifEmpty { suggestUsername(email) })
-
-                etBio.setText(snapshot.child("bio").getValue(String::class.java) ?: "")
-                etWebsite.setText(snapshot.child("website").getValue(String::class.java) ?: "")
-                etPhone.setText(snapshot.child("phone").getValue(String::class.java) ?: "")
-                tvGender.text = snapshot.child("gender").getValue(String::class.java) ?: ""
-                loaded = true
-                tvSave.isEnabled = true
-            }
-
-            override fun onCancelled(error: DatabaseError) {
-                loaded = true
-                tvSave.isEnabled = true
-                toast(getString(R.string.error_generic))
-            }
-        })
-
-        // Cover photos are big, so they live in their own place: covers/{uid}
-        db.getReference("covers").child(uid).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val cover = ImageUtils.decode(snapshot.getValue(String::class.java))
-                if (cover != null && pendingCover == null) ivCover.setImageBitmap(cover)
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        etPhone.setText(me?.stringOrNull("phone") ?: "")
+        tvGender.text = me?.stringOrNull("gender") ?: ""
     }
 
-    // Shrinks the picked picture on a background thread, then shows it as a preview
+    // Shrinks the picked picture into a JPEG file (background thread), then shows it as a preview
     private fun usePickedPicture(uri: Uri, isCover: Boolean) {
         tvSave.isEnabled = false
+        val target = File(cacheDir, if (isCover) "edit_cover.jpg" else "edit_photo.jpg")
         Thread {
-            val encoded = if (isCover) {
-                ImageUtils.encode(this, uri, ImageUtils.COVER_SIZE, square = false)
+            val file = if (isCover) {
+                ImageUtils.compressToFile(this, uri, ImageUtils.COVER_SIZE, square = false, target)
             } else {
-                ImageUtils.encode(this, uri, ImageUtils.AVATAR_SIZE, square = true)
+                ImageUtils.compressToFile(this, uri, ImageUtils.AVATAR_SIZE, square = true, target)
             }
             runOnUiThread {
-                tvSave.isEnabled = loaded
-                if (encoded == null) {
+                if (isDestroyed) return@runOnUiThread
+                tvSave.isEnabled = !saving
+                if (file == null) {
                     toast(getString(R.string.edit_photo_failed))
                 } else if (isCover) {
-                    pendingCover = encoded
-                    ivCover.setImageBitmap(ImageUtils.decode(encoded))
+                    pendingCover = file
+                    // Same file name each time: skip Glide's cache so the new picture shows
+                    ivCover.setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
                 } else {
-                    pendingPhoto = encoded
-                    ImageUtils.showPhoto(ivAvatar, encoded)
+                    pendingPhoto = file
+                    ivAvatar.setImageBitmap(BitmapFactory.decodeFile(file.absolutePath))
+                    ivAvatar.visibility = View.VISIBLE
                 }
             }
         }.start()
@@ -212,70 +186,47 @@ class EditProfileActivity : AppCompatActivity() {
             toast(getString(error))
             return
         }
-
-        tvSave.isEnabled = false
-        if (username == oldUsername) {
-            saveProfile(name, username, bio)
-        } else {
-            claimUsername(name, username, bio)
+        // The username must be checked by the server, so saving needs a connection
+        if (!Net.isOnline) {
+            toast(getString(R.string.error_no_internet))
+            return
         }
-    }
 
-    // usernames/{username} = uid. The transaction only succeeds if nobody else owns that username,
-    // so two people can never end up with the same one.
-    private fun claimUsername(name: String, username: String, bio: String) {
-        val usernamesRef = db.getReference("usernames")
-        usernamesRef.child(username).runTransaction(object : Transaction.Handler {
-            override fun doTransaction(current: MutableData): Transaction.Result {
-                val owner = current.getValue(String::class.java)
-                if (owner != null && owner != uid) return Transaction.abort()
-                current.value = uid
-                return Transaction.success(current)
-            }
-
-            override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-                if (!committed) {
-                    tvSave.isEnabled = true
-                    toast(getString(if (error == null) R.string.edit_error_username_taken else R.string.error_generic))
-                    return
-                }
-                // Free the old username so someone else can take it
-                if (oldUsername.isNotEmpty()) usernamesRef.child(oldUsername).removeValue()
-                oldUsername = username
-                saveProfile(name, username, bio)
-            }
-        })
-    }
-
-    private fun saveProfile(name: String, username: String, bio: String) {
-        val updates = mutableMapOf<String, Any>(
+        saving = true
+        tvSave.isEnabled = false
+        val fields = mapOf(
             "name" to name,
-            "nameLower" to name.lowercase(),
-            "firstName" to name.substringBefore(" "),
-            "lastName" to name.substringAfter(" ", ""),
             "username" to username,
             "bio" to bio,
             "website" to etWebsite.text.toString().trim(),
             "phone" to etPhone.text.toString().trim()
         )
-        // Small profile picture is kept on the user, so lists (search, chats, comments) get it for free
-        pendingPhoto?.let { updates["photo"] = it }
+        val files = mutableListOf<Api.FilePart>()
+        pendingPhoto?.let { files.add(Api.FilePart("photo", it)) }
+        pendingCover?.let { files.add(Api.FilePart("cover", it)) }
 
-        Session.usersRef().child(uid).updateChildren(updates).addOnCompleteListener(this) { task ->
-            if (!task.isSuccessful) {
-                tvSave.isEnabled = true
-                toast(getString(R.string.error_save_profile))
-                return@addOnCompleteListener
-            }
-            val cover = pendingCover
-            if (cover == null) {
+        Api.upload("users/update.php", fields, files, tag = this) { result ->
+            val user = result.json?.optJSONObject("user")
+            if (result.ok && user != null) {
+                Account.updateMe(user)
+                pendingPhoto?.delete()
+                pendingCover?.delete()
                 finishSave(name, bio)
-            } else {
-                db.getReference("covers").child(uid).setValue(cover).addOnCompleteListener(this) { coverTask ->
-                    if (!coverTask.isSuccessful) toast(getString(R.string.error_save_profile))
-                    finishSave(name, bio)
-                }
+                return@upload
             }
+            saving = false
+            tvSave.isEnabled = true
+            if (result.status == 0) {
+                toast(Api.connectionError(this, result))
+                return@upload
+            }
+            toast(getString(when {
+                result.error == "username_taken" -> R.string.edit_error_username_taken
+                result.error == "bad_username" -> R.string.edit_error_username_format
+                result.error == "missing_bio" -> R.string.edit_error_bio
+                result.error == "file_too_big" || result.error == "unsupported_file_type" -> R.string.edit_photo_failed
+                else -> R.string.error_save_profile
+            }))
         }
     }
 
@@ -298,5 +249,10 @@ class EditProfileActivity : AppCompatActivity() {
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        Api.cancel(this)
     }
 }

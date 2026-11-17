@@ -18,24 +18,19 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ValueEventListener
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /*
   SCREEN 15 · Profile
-  Your own profile: live name, pictures, bio, join date, friend count and friends from the Realtime Database.
+  Your own profile from users/profile.php: name, pictures, bio, join date, friend count and friends.
+  The last answer is saved in SQLite, so the profile shows offline too.
  */
 class ProfileActivity : AppCompatActivity() {
 
     private lateinit var uid: String
-    private val db = FirebaseDatabase.getInstance()
 
     private lateinit var tvTopName: TextView
     private lateinit var tvName: TextView
@@ -52,10 +47,7 @@ class ProfileActivity : AppCompatActivity() {
     private val tilePhotoIds = intArrayOf(R.id.iv_friend_1_photo, R.id.iv_friend_2_photo, R.id.iv_friend_3_photo)
     private val tileNameIds = intArrayOf(R.id.tv_friend_1_name, R.id.tv_friend_2_name, R.id.tv_friend_3_name)
 
-    // Live listeners: the screen updates by itself when the data changes. Removed in onDestroy.
-    private val listeners = mutableListOf<Pair<DatabaseReference, ValueEventListener>>()
-
-    // Opens Edit profile and waits for its answer. The live listener already shows the new data.
+    // Opens Edit profile and waits for its answer; the profile then reloads.
     private val editProfileLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
@@ -73,12 +65,12 @@ class ProfileActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
+        val myId = Account.userId
+        if (myId == null) {
             Session.openFresh(this, LoginActivity::class.java)
             return
         }
-        uid = user.uid
+        uid = myId
 
         tvTopName = findViewById(R.id.tv_profile_top_name)
         tvName = findViewById(R.id.tv_profile_name)
@@ -117,88 +109,73 @@ class ProfileActivity : AppCompatActivity() {
         findViewById<View>(R.id.ll_detail_2).visibility = View.GONE
         findViewById<View>(R.id.ll_detail_3).visibility = View.GONE
 
-        listenToProfile()
-        listenToCover()
-        listenToFriends()
+        // Saved profile first (instant, offline), then the server's; again whenever profile or friends change
+        Account.me?.let { showUser(it) }
+        load()
+        Changes.listen(this, Changes.ME, Changes.FRIENDS) { load() }
     }
 
-    // users/{uid}: name, picture, bio and join date
-    private fun listenToProfile() {
-        listen(Session.usersRef().child(uid)) { snapshot ->
-            val name = Session.displayName(snapshot)
-            tvTopName.text = name
-            tvName.text = name
-            tvAvatar.text = Session.initialsOf(name)
-            ImageUtils.showPhoto(ivAvatar, snapshot.child("photo").getValue(String::class.java))
-
-            val bio = snapshot.child("bio").getValue(String::class.java) ?: ""
-            tvBio.text = bio
-            tvBio.visibility = if (bio.isEmpty()) View.GONE else View.VISIBLE
-
-            val joinedRow = findViewById<View>(R.id.ll_detail_4)
-            val createdAt = snapshot.child("createdAt").getValue(Long::class.java)
-            if (createdAt == null) {
-                joinedRow.visibility = View.GONE
-            } else {
-                val month = SimpleDateFormat("MMMM yyyy", Locale.US).format(Date(createdAt))
-                findViewById<TextView>(R.id.tv_detail_joined).text = getString(R.string.profile_joined_format, month)
-                joinedRow.visibility = View.VISIBLE
-            }
+    private fun load() {
+        Remote.load("profile:$uid", "users/profile.php", tag = this) { json, _ ->
+            json.optJSONObject("user")?.let { showUser(it) }
+            showFriends(json)
         }
     }
 
-    // covers/{uid}: the cover photo, or the default art if there is none
-    private fun listenToCover() {
-        listen(db.getReference("covers").child(uid)) { snapshot ->
-            val cover = ImageUtils.decode(snapshot.getValue(String::class.java))
-            if (cover != null) ivCover.setImageBitmap(cover) else ivCover.setImageResource(R.drawable.art_cover_me)
+    // Name, pictures, bio and join date
+    private fun showUser(user: JSONObject) {
+        val name = user.optString("name")
+        tvTopName.text = name
+        tvName.text = name
+        tvAvatar.text = Session.initialsOf(name)
+        Media.showAvatar(ivAvatar, user.stringOrNull("photo"))
+        // The cover photo, or the default art if there is none
+        Media.load(ivCover, user.stringOrNull("cover"), R.drawable.art_cover_me)
+
+        val bio = user.stringOrNull("bio") ?: ""
+        tvBio.text = bio
+        tvBio.visibility = if (bio.isEmpty()) View.GONE else View.VISIBLE
+
+        val joinedRow = findViewById<View>(R.id.ll_detail_4)
+        val createdAt = user.optLong("created_at")
+        if (createdAt <= 0L) {
+            joinedRow.visibility = View.GONE
+        } else {
+            val month = SimpleDateFormat("MMMM yyyy", Locale.US).format(Date(createdAt))
+            findViewById<TextView>(R.id.tv_detail_joined).text = getString(R.string.profile_joined_format, month)
+            joinedRow.visibility = View.VISIBLE
         }
     }
 
-    // friends/{uid}: real friend count and the first three friends as tiles
-    private fun listenToFriends() {
-        listen(db.getReference("friends").child(uid)) { snapshot ->
-            val friendIds = snapshot.children.mapNotNull { it.key }
-            val count = friendIds.size
+    // Real friend count and the first three friends as tiles
+    private fun showFriends(json: JSONObject) {
+        val count = json.optInt("friend_count")
+        val friends = json.optJSONArray("friends").objects().map { Person.from(it) }
 
-            tvFriendCount.text = boldNumber(resources.getQuantityString(R.plurals.friends_count, count, count), count)
-            tvFriendsSubtitle.text = resources.getQuantityString(R.plurals.friends_count, count, count)
+        tvFriendCount.text = boldNumber(resources.getQuantityString(R.plurals.friends_count, count, count), count)
+        tvFriendsSubtitle.text = resources.getQuantityString(R.plurals.friends_count, count, count)
 
-            val hasFriends = count > 0
-            findViewById<View>(R.id.ll_profile_friends).visibility = if (hasFriends) View.VISIBLE else View.GONE
-            findViewById<View>(R.id.btn_see_all_friends).visibility = if (hasFriends) View.VISIBLE else View.GONE
+        val hasFriends = count > 0
+        findViewById<View>(R.id.ll_profile_friends).visibility = if (hasFriends) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btn_see_all_friends).visibility = if (hasFriends) View.VISIBLE else View.GONE
 
-            for (i in tileIds.indices) {
-                val tile = findViewById<View>(tileIds[i])
-                if (i < friendIds.size) {
-                    tile.visibility = View.VISIBLE
-                    showFriendTile(i, friendIds[i])
-                } else {
-                    // INVISIBLE (not GONE) keeps the other tiles the same width
-                    tile.visibility = View.INVISIBLE
-                }
+        for (i in tileIds.indices) {
+            val tile = findViewById<View>(tileIds[i])
+            val friend = friends.getOrNull(i)
+            if (friend == null) {
+                // INVISIBLE (not GONE) keeps the other tiles the same width
+                tile.visibility = View.INVISIBLE
+                continue
             }
+            tile.visibility = View.VISIBLE
+            val tvInitials = findViewById<TextView>(tileInitialsIds[i])
+            findViewById<TextView>(tileNameIds[i]).text = friend.name
+            tvInitials.text = Session.initialsOf(friend.name)
+            tvInitials.backgroundTintList =
+                ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(friend.uid)))
+            Media.showAvatar(findViewById(tilePhotoIds[i]), friend.photo)
+            tile.setOnClickListener { openFriend(friend.uid) }
         }
-    }
-
-    private fun showFriendTile(index: Int, friendUid: String) {
-        val tvInitials = findViewById<TextView>(tileInitialsIds[index])
-        val ivPhoto = findViewById<ImageView>(tilePhotoIds[index])
-        val tvFriendName = findViewById<TextView>(tileNameIds[index])
-        val color = ContextCompat.getColor(this, Session.avatarColor(friendUid))
-
-        Session.usersRef().child(friendUid).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val name = Session.displayName(snapshot)
-                tvFriendName.text = name
-                tvInitials.text = Session.initialsOf(name)
-                tvInitials.backgroundTintList = ColorStateList.valueOf(color)
-                ImageUtils.showPhoto(ivPhoto, snapshot.child("photo").getValue(String::class.java))
-                findViewById<View>(tileIds[index]).setOnClickListener { openFriend(friendUid) }
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
     }
 
     // "834 friends" with the number bold and dark, as in the design
@@ -226,18 +203,8 @@ class ProfileActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    // Adds a live listener and remembers it so it can be removed later
-    private fun listen(ref: DatabaseReference, onChange: (DataSnapshot) -> Unit) {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) = onChange(snapshot)
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        ref.addValueEventListener(listener)
-        listeners.add(ref to listener)
-    }
-
     override fun onDestroy() {
         super.onDestroy()
-        for ((ref, listener) in listeners) ref.removeEventListener(listener)
+        Api.cancel(this)
     }
 }

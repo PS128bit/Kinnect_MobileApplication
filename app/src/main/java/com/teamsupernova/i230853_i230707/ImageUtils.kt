@@ -14,11 +14,13 @@ import android.util.Size
 import android.view.View
 import android.widget.ImageView
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.Executors
 
 /*
-  Shrinks photos into Base64 text for the Realtime Database, turns that text back into pictures,
-  and loads gallery thumbnails. Slow work runs on background threads; results come back on the main thread.
+  Shrinks photos before they are uploaded (JPEG files) and loads gallery thumbnails.
+  (The Base64 helpers are still used by the screens that haven't moved to the web services yet.)
+  Slow work runs on background threads; results come back on the main thread.
  */
 object ImageUtils {
 
@@ -44,6 +46,19 @@ object ImageUtils {
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // Photo → smaller JPEG file ready to upload. Slow for big photos, so call it off the main thread.
+    fun compressToFile(context: Context, uri: Uri, maxSize: Int, square: Boolean, target: File, quality: Int = 80): File? {
+        return try {
+            var bitmap = decodeScaled(context, uri, maxSize) ?: return null
+            if (square) bitmap = cropSquare(bitmap)
+            target.parentFile?.mkdirs()
+            target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+            target
         } catch (e: Exception) {
             null
         }
