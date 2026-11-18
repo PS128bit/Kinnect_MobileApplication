@@ -215,7 +215,7 @@ CREATE TABLE IF NOT EXISTS chat_members (
     CONSTRAINT fk_chat_members_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- type: text | image | video | file | post | system | call
+-- type: text | image | video | file | post | system | call. thumb = preview picture of a video.
 -- updated_at changes on every edit / delete / heart, so the phone can ask "what changed since X"
 CREATE TABLE IF NOT EXISTS messages (
     id         CHAR(36)     NOT NULL,
@@ -224,11 +224,11 @@ CREATE TABLE IF NOT EXISTS messages (
     type       VARCHAR(10)  NOT NULL DEFAULT 'text',
     text       TEXT         NOT NULL,
     media      VARCHAR(255) NULL,
+    thumb      VARCHAR(255) NULL,
     media_name VARCHAR(255) NULL,
     media_size BIGINT       NULL,
     post_id    CHAR(36)     NULL,
     reply_to   CHAR(36)     NULL,
-    heart      TINYINT(1)   NOT NULL DEFAULT 0,
     edited     TINYINT(1)   NOT NULL DEFAULT 0,
     deleted    TINYINT(1)   NOT NULL DEFAULT 0,
     created_at BIGINT       NOT NULL,
@@ -237,6 +237,15 @@ CREATE TABLE IF NOT EXISTS messages (
     KEY idx_messages_chat_created (chat_id, created_at),
     KEY idx_messages_chat_updated (chat_id, updated_at),
     CONSTRAINT fk_messages_sender FOREIGN KEY (sender_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The heart reaction on a message (either person can heart it)
+CREATE TABLE IF NOT EXISTS message_hearts (
+    message_id CHAR(36) NOT NULL,
+    user_id    CHAR(36) NOT NULL,
+    created_at BIGINT   NOT NULL,
+    PRIMARY KEY (message_id, user_id),
+    CONSTRAINT fk_message_hearts_message FOREIGN KEY (message_id) REFERENCES messages (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Call signalling + call log. status: ringing | accepted | declined | missed | ended | cancelled

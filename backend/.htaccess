@@ -1,6 +1,6 @@
 # No folder listings, and nobody can download the config or the schema
 Options -Indexes
 
-<FilesMatch "^(config\.php|config\.sample\.php|schema\.sql|.*\.md)$">
+<FilesMatch "^(config\.php|config\.sample\.php|.*\.sql|.*\.md)$">
     Require all denied
 </FilesMatch>
