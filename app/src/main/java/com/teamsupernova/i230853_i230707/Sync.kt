@@ -40,6 +40,8 @@ object Outbox {
     const val MESSAGE_SEND = "message_send"
     // Edit, delete or heart of a message
     const val MESSAGE_CHANGE = "message_change"
+    const val LISTING_CREATE = "listing_create"
+    const val LISTING_DELETE = "listing_delete"
 
     /*
       files: (form field, file on the phone) pairs, e.g. ("images[]", "/data/…/outbox/x.jpg").
@@ -135,6 +137,7 @@ object Sync {
             Outbox.COMMENT_ADD, Outbox.COMMENT_LIKE, Outbox.COMMENT_DELETE -> CommentStore.onSynced(action, reply)
             Outbox.STORY_UPLOAD, Outbox.STORY_DELETE, Outbox.STORY_REACT -> StoryStore.onSynced(action, reply)
             Outbox.MESSAGE_SEND, Outbox.MESSAGE_CHANGE -> ChatStore.onSynced(action, reply)
+            Outbox.LISTING_CREATE, Outbox.LISTING_DELETE -> MarketStore.onSynced(action, reply)
         }
         // Uploaded: the server has its own copy now
         deleteFiles(action)
@@ -148,9 +151,10 @@ object Sync {
             Outbox.COMMENT_ADD, Outbox.COMMENT_LIKE, Outbox.COMMENT_DELETE -> CommentStore.onSynced(action, null)
             Outbox.STORY_UPLOAD, Outbox.STORY_DELETE, Outbox.STORY_REACT -> StoryStore.onSynced(action, null)
             Outbox.MESSAGE_SEND, Outbox.MESSAGE_CHANGE -> ChatStore.onRefused(action, result)
+            Outbox.LISTING_CREATE, Outbox.LISTING_DELETE -> MarketStore.onSynced(action, null)
         }
-        // A refused post stays in the feed as "Couldn't post" with its photos; anything else is cleaned up
-        if (action.type != Outbox.POST_CREATE) deleteFiles(action)
+        // A refused post / listing stays on screen as "Couldn't post" with its photos; anything else is cleaned up
+        if (action.type != Outbox.POST_CREATE && action.type != Outbox.LISTING_CREATE) deleteFiles(action)
     }
 
     private fun deleteFiles(action: LocalDb.Action) {

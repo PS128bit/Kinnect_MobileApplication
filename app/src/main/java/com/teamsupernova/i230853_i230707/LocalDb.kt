@@ -17,11 +17,11 @@ import org.json.JSONObject
 object LocalDb {
 
     private const val NAME = "kinnect.db"
-    // 2: comments, stories, chats and messages
-    private const val VERSION = 2
+    // 2: comments, stories, chats and messages. 3: marketplace listings.
+    private const val VERSION = 3
     private val TABLES = listOf(
         "users", "relations", "posts", "notifications", "cache", "pending_actions",
-        "comments", "stories", "chats", "messages"
+        "comments", "stories", "chats", "messages", "listings"
     )
 
     private lateinit var helper: Helper
@@ -69,11 +69,23 @@ object LocalDb {
                     entity_id TEXT, created_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT)"""
             )
             createVersion2(db)
+            createVersion3(db)
         }
 
         // New tables are added; nothing already saved (like actions still waiting to sync) is lost
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) createVersion2(db)
+            if (oldVersion < 3) createVersion3(db)
+        }
+
+        private fun createVersion3(db: SQLiteDatabase) {
+            // image = server path, or the photo on the phone while the listing waits to upload
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS listings (
+                    id TEXT PRIMARY KEY, seller_id TEXT NOT NULL, title TEXT NOT NULL, price INTEGER NOT NULL DEFAULT 0,
+                    area TEXT NOT NULL DEFAULT '', image TEXT, created_at INTEGER NOT NULL,
+                    pending INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0)"""
+            )
         }
 
         private fun createVersion2(db: SQLiteDatabase) {
@@ -644,6 +656,61 @@ object LocalDb {
 
     fun setMessagePending(id: String, pending: Boolean) {
         db.update("messages", ContentValues().apply { put("pending", if (pending) 1 else 0) }, "id = ?", arrayOf(id))
+    }
+
+    // ---------------------------------------------------------------- marketplace
+
+    // The server's newest listings replace the saved ones; listings put up offline stay until they're uploaded
+    fun replaceListings(listings: List<JSONObject>) {
+        db.beginTransaction()
+        try {
+            val waiting = db.query("listings", arrayOf("id"), "pending = 1 OR failed = 1", null, null, null, null)
+                .mapRows { it.str("id")!! }.toSet()
+            db.delete("listings", "pending = 0 AND failed = 0", null)
+            for (listing in listings) if (listing.optString("id") !in waiting) saveListing(listing)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun saveListing(listing: JSONObject, pending: Boolean = false) {
+        val values = ContentValues().apply {
+            put("id", listing.getString("id"))
+            put("seller_id", listing.getString("seller_id"))
+            put("title", listing.optString("title"))
+            put("price", listing.optLong("price"))
+            put("area", listing.optString("area"))
+            put("image", listing.stringOrNull("image"))
+            put("created_at", listing.optLong("created_at", System.currentTimeMillis()))
+            put("pending", if (pending) 1 else 0)
+            put("failed", 0)
+        }
+        db.insertWithOnConflict("listings", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    // Newest first
+    fun listings(): List<Listing> =
+        db.query("listings", null, null, null, null, null, "created_at DESC").mapRows { c ->
+            Listing(
+                id = c.str("id")!!,
+                sellerUid = c.str("seller_id")!!,
+                title = c.str("title") ?: "",
+                price = c.long("price"),
+                area = c.str("area") ?: "",
+                image = c.str("image"),
+                createdAt = c.long("created_at"),
+                pending = c.int("pending") == 1,
+                failed = c.int("failed") == 1
+            )
+        }
+
+    fun markListingFailed(id: String) {
+        db.update("listings", ContentValues().apply { put("pending", 0); put("failed", 1) }, "id = ?", arrayOf(id))
+    }
+
+    fun deleteListing(id: String) {
+        db.delete("listings", "id = ?", arrayOf(id))
     }
 
     // ---------------------------------------------------------------- notifications

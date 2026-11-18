@@ -688,4 +688,7 @@
     <string name="chat_no_app_to_open">No app on this phone can open this</string>
     <string name="cd_play_video">Play video</string>
     <string name="cd_file">File</string>
+    <!-- Assignment 3 · marketplace on the web services -->
+    <string name="listing_posting">Posting…</string>
+    <string name="listing_not_posted">Couldn’t post</string>
 </resources>

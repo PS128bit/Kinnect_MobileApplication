@@ -3,6 +3,8 @@ package com.teamsupernova.i230853_i230707
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
@@ -16,31 +18,31 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.Query
-import com.google.firebase.database.ServerValue
-import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 23 · Marketplace
-  Live listings for sale, newest first, two per row. Sell puts up your own listing (photo, title, price, area);
+  Listings for sale, newest first, two per row. Sell puts up your own listing (photo, title, price, area);
   tap a listing to see it and message the seller; long-press your own to remove it. Opened from the Marketplace tab.
+  Listings are read from SQLite (offline too) and refreshed from the server every 15 seconds while open;
+  Sell works offline (the listing uploads when there is a connection).
  */
 class MarketplaceActivity : AppCompatActivity() {
 
     companion object {
-        private const val LATEST = 100
+        private const val REFRESH_MS = 15_000L
     }
 
-    private val db = FirebaseDatabase.getInstance().reference
     private lateinit var me: String
     private val listings = mutableListOf<Listing>()
     private lateinit var adapter: ListingAdapter
-    private var query: Query? = null
-    private var listener: ValueEventListener? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val periodicRefresh = object : Runnable {
+        override fun run() {
+            MarketStore.refresh(tag = this@MarketplaceActivity)
+            handler.postDelayed(this, REFRESH_MS)
+        }
+    }
 
     // Sell dialog state
     private var sellPhoto: Uri? = null
@@ -69,12 +71,12 @@ class MarketplaceActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
+        val myId = Account.userId
+        if (myId == null) {
             Session.openFresh(this, LoginActivity::class.java)
             return
         }
-        me = user.uid
+        me = myId
 
         // Top tab bar
         TabBar.setup(this, MarketplaceActivity::class.java)
@@ -89,24 +91,19 @@ class MarketplaceActivity : AppCompatActivity() {
         grid.layoutManager = GridLayoutManager(this, 2)
         grid.adapter = adapter
 
-        // The newest listings, live
-        val latest = db.child("marketplace").orderByKey().limitToLast(LATEST)
-        val onListings = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                listings.clear()
-                listings.addAll(snapshot.children.mapNotNull { Listing.from(it) }.sortedByDescending { it.createdAt })
-                adapter.notifyDataSetChanged()
-                findViewById<View>(R.id.tv_market_empty).visibility = if (listings.isEmpty()) View.VISIBLE else View.GONE
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        latest.addValueEventListener(onListings)
-        query = latest
-        listener = onListings
+        // Saved listings at once, then whenever they change (refresh, sold, uploaded)
+        showListings()
+        Changes.listen(this, Changes.LISTINGS) { showListings() }
     }
 
-    // Sell: a photo and three fields; the listing is saved with its photo in one update
+    private fun showListings() {
+        listings.clear()
+        listings.addAll(MarketStore.listings())
+        adapter.notifyDataSetChanged()
+        findViewById<View>(R.id.tv_market_empty).visibility = if (listings.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    // Sell: a photo and three fields
     private fun showSellDialog() {
         sellPhoto = null
         val form = layoutInflater.inflate(R.layout.dialog_sell, null)
@@ -149,47 +146,27 @@ class MarketplaceActivity : AppCompatActivity() {
 
     private fun saveListing(photo: Uri, title: String, price: Long, area: String) {
         Toast.makeText(this, R.string.sell_posting, Toast.LENGTH_SHORT).show()
-        Thread {
-            val image = ImageUtils.encode(this, photo, 1080, square = false, quality = 70)
-            runOnUiThread {
-                val id = db.child("marketplace").push().key
-                if (image == null || id == null) {
-                    Toast.makeText(this, R.string.create_post_failed, Toast.LENGTH_SHORT).show()
-                    return@runOnUiThread
-                }
-                db.updateChildren(mapOf(
-                    "marketplace/$id" to mapOf(
-                        "sellerUid" to me, "title" to title, "price" to price,
-                        "area" to area, "createdAt" to ServerValue.TIMESTAMP
-                    ),
-                    "marketplaceImages/$id" to image
-                ))
-            }
-        }.start()
+        MarketStore.sell(this, me, photo, title, price, area) { queued ->
+            if (!queued) Toast.makeText(this, R.string.create_post_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     // Tap: the listing's details; Message seller opens your chat with them
     private fun showListing(listing: Listing) {
-        Session.usersRef().child(listing.sellerUid).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val seller = Session.displayName(snapshot)
-                val details = getString(R.string.listing_details, listing.priceText, listing.area, seller)
-                val builder = AlertDialog.Builder(this@MarketplaceActivity)
-                    .setTitle(listing.title)
-                    .setMessage(details)
-                    .setNegativeButton(R.string.cancel, null)
-                if (listing.sellerUid != me) {
-                    builder.setPositiveButton(R.string.listing_message_seller) { _, _ ->
-                        val chat = Intent(this@MarketplaceActivity, ChatActivity::class.java)
-                        chat.putExtra(ChatActivity.EXTRA_UID, listing.sellerUid)
-                        startActivity(chat)
-                    }
-                }
-                builder.show()
+        val seller = LocalDb.user(listing.sellerUid)?.name ?: ""
+        val details = getString(R.string.listing_details, listing.priceText, listing.area, seller)
+        val builder = AlertDialog.Builder(this)
+            .setTitle(listing.title)
+            .setMessage(details)
+            .setNegativeButton(R.string.cancel, null)
+        if (listing.sellerUid != me) {
+            builder.setPositiveButton(R.string.listing_message_seller) { _, _ ->
+                val chat = Intent(this, ChatActivity::class.java)
+                chat.putExtra(ChatActivity.EXTRA_UID, listing.sellerUid)
+                startActivity(chat)
             }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        }
+        builder.show()
     }
 
     // Long press on your own listing: take it down
@@ -197,18 +174,26 @@ class MarketplaceActivity : AppCompatActivity() {
         if (listing.sellerUid != me) return
         AlertDialog.Builder(this)
             .setTitle(R.string.listing_remove_title)
-            .setPositiveButton(R.string.delete) { _, _ ->
-                db.updateChildren(mapOf<String, Any?>(
-                    "marketplace/${listing.id}" to null,
-                    "marketplaceImages/${listing.id}" to null
-                ))
-            }
+            .setPositiveButton(R.string.delete) { _, _ -> MarketStore.remove(listing) }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!::me.isInitialized) return
+        handler.removeCallbacks(periodicRefresh)
+        handler.post(periodicRefresh)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(periodicRefresh)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
-        listener?.let { query?.removeEventListener(it) }
+        handler.removeCallbacks(periodicRefresh)
+        Api.cancel(this)
     }
 }

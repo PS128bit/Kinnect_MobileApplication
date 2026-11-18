@@ -19,6 +19,7 @@ object Changes {
     const val STORIES = "stories"
     const val CHATS = "chats"
     const val MESSAGES = "messages"
+    const val LISTINGS = "listings"
     const val NETWORK = "network"
 
     private val mainThread = Handler(Looper.getMainLooper())
