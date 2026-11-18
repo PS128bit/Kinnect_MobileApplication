@@ -2,13 +2,10 @@ package com.teamsupernova.i230853_i230707
 
 import android.app.Activity
 import android.content.Intent
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
+import java.io.File
 
 /*
-  Shared helpers: display names, initials, avatar colours, the Home-or-setup decision and logging out.
+  Shared helpers: initials, avatar colours, the Home-or-setup decision and logging out.
  */
 object Session {
 
@@ -22,17 +19,6 @@ object Session {
         R.color.avatar_purple, R.color.avatar_green, R.color.avatar_indigo, R.color.avatar_maroon,
         R.color.avatar_brown, R.color.avatar_olive, R.color.avatar_blue
     )
-
-    fun usersRef(): DatabaseReference = FirebaseDatabase.getInstance().getReference("users")
-
-    // "name" if saved, otherwise first + last name from Sign up
-    fun displayName(user: DataSnapshot): String {
-        val name = user.child("name").getValue(String::class.java)
-        if (!name.isNullOrBlank()) return name
-        val first = user.child("firstName").getValue(String::class.java) ?: ""
-        val last = user.child("lastName").getValue(String::class.java) ?: ""
-        return "$first $last".trim()
-    }
 
     // "Jacob West" → "JW", "Jacob" → "JA"
     fun initialsOf(name: String): String {
@@ -65,8 +51,11 @@ object Session {
         LocalDb.clearAll()
         Account.clear()
         Outbox.folder(activity).deleteRecursively()
+        // Videos of stories kept for offline playing
+        File(activity.cacheDir, "stories").deleteRecursively()
+        // Videos of stories kept for offline playing
+        java.io.File(activity.cacheDir, "stories").deleteRecursively()
         CallWatcher.stop()
-        FirebaseAuth.getInstance().signOut()
         openFresh(activity, LoginActivity::class.java)
     }
 

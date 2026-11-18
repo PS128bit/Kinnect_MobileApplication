@@ -49,10 +49,8 @@ android {
 }
 
 dependencies {
-    // Firebase
+    // Firebase: only Cloud Messaging (push notifications). Accounts and data are on our PHP web services + MySQL.
     implementation(platform("com.google.firebase:firebase-bom:32.8.1"))
-    implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-database")
     implementation("com.google.firebase:firebase-messaging")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("io.agora.rtc:full-rtc-basic:4.5.0")

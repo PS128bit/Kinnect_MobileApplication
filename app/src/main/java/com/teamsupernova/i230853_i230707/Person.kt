@@ -1,6 +1,5 @@
 package com.teamsupernova.i230853_i230707
 
-import com.google.firebase.database.DataSnapshot
 import org.json.JSONObject
 
 /*
@@ -32,16 +31,5 @@ data class Person(
             lastSeen = json.optLong("last_seen"),
             createdAt = json.optLong("created_at")
         )
-
-        // users/{uid} snapshot → Person (screens still on Firebase until their step)
-        fun from(snapshot: DataSnapshot): Person? {
-            val uid = snapshot.key ?: return null
-            return Person(
-                uid = uid,
-                name = Session.displayName(snapshot),
-                username = snapshot.child("username").getValue(String::class.java) ?: "",
-                photo = snapshot.child("photo").getValue(String::class.java)
-            )
-        }
     }
 }

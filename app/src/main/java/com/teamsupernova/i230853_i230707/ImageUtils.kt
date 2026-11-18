@@ -8,18 +8,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
 import android.util.LruCache
 import android.util.Size
-import android.view.View
-import android.widget.ImageView
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
 
 /*
   Shrinks photos before they are uploaded (JPEG files) and loads gallery thumbnails.
-  (The Base64 helpers are still used by the screens that haven't moved to the web services yet.)
+  Pictures from the server are shown with Glide (Media.kt).
   Slow work runs on background threads; results come back on the main thread.
  */
 object ImageUtils {
@@ -38,19 +34,6 @@ object ImageUtils {
     private val worker = Executors.newFixedThreadPool(2)
     private val mainThread = Handler(Looper.getMainLooper())
 
-    // Photo → smaller JPEG → Base64 text. Slow for big photos, so call it off the main thread.
-    fun encode(context: Context, uri: Uri, maxSize: Int, square: Boolean, quality: Int = 75): String? {
-        return try {
-            var bitmap = decodeScaled(context, uri, maxSize) ?: return null
-            if (square) bitmap = cropSquare(bitmap)
-            val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
-            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        } catch (e: Exception) {
-            null
-        }
-    }
-
     // Photo → smaller JPEG file ready to upload. Slow for big photos, so call it off the main thread.
     fun compressToFile(context: Context, uri: Uri, maxSize: Int, square: Boolean, target: File, quality: Int = 80): File? {
         return try {
@@ -61,47 +44,6 @@ object ImageUtils {
             target
         } catch (e: Exception) {
             null
-        }
-    }
-
-    // Base64 text → picture (null if there is no picture). Fine for small pictures like avatars.
-    fun decode(base64: String?): Bitmap? {
-        if (base64.isNullOrEmpty()) return null
-        val key = "${base64.length}:${base64.hashCode()}"
-        cache.get(key)?.let { return it }
-        return try {
-            val bytes = Base64.decode(base64, Base64.NO_WRAP)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { cache.put(key, it) }
-        } catch (e: IllegalArgumentException) {
-            null
-        }
-    }
-
-    // A picture already decoded under this key, or null
-    fun cached(key: String): Bitmap? = cache.get(key)
-
-    // Big Base64 picture → decoded on a background thread, shrunk to maxSize, cached under key
-    fun decodeAsync(key: String, base64: String?, maxSize: Int, onDone: (Bitmap?) -> Unit) {
-        cache.get(key)?.let { onDone(it); return }
-        if (base64.isNullOrEmpty()) {
-            onDone(null)
-            return
-        }
-        worker.execute {
-            val bitmap = try {
-                val bytes = Base64.decode(base64, Base64.NO_WRAP)
-                // Read only the size first, then decode a smaller copy if it's bigger than needed
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSize) sample *= 2
-                val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            } catch (e: Exception) {
-                null
-            }
-            bitmap?.let { cache.put(key, it) }
-            mainThread.post { onDone(bitmap) }
         }
     }
 
@@ -123,13 +65,6 @@ object ImageUtils {
             bitmap?.let { cache.put(key, it) }
             mainThread.post { onDone(bitmap) }
         }
-    }
-
-    // Shows the photo if there is one; otherwise hides the ImageView so the initials underneath show
-    fun showPhoto(imageView: ImageView, base64: String?) {
-        val bitmap = decode(base64)
-        imageView.setImageBitmap(bitmap)
-        imageView.visibility = if (bitmap != null) View.VISIBLE else View.GONE
     }
 
     // Loads the photo already shrunk, so a 12-megapixel camera photo never sits in memory full size
