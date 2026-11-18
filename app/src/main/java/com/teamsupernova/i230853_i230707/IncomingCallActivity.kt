@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
@@ -21,27 +23,32 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.ValueEventListener
 
 /*
   EXTRA SCREEN · Incoming call
   Someone is calling: their picture, name and the kind of call, ringing until you Accept or Decline
   (or they give up). Opened by the app when a call comes in, or from the call notification.
+  The call's status is asked from our server every second, so it closes as soon as the caller hangs up.
  */
 class IncomingCallActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_CALL_ID = "extra_call_id"
+        private const val POLL_MS = 1_000L
     }
 
     private lateinit var me: String
     private var call: CallSession? = null
     private var ringtone: Ringtone? = null
     private var answered = false
-    private var statusListener: ValueEventListener? = null
+    private lateinit var callId: String
+    private val handler = Handler(Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            check()
+            handler.postDelayed(this, POLL_MS)
+        }
+    }
 
     // Microphone (and camera for video) are needed before picking up
     private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -59,13 +66,14 @@ class IncomingCallActivity : AppCompatActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val uid = FirebaseAuth.getInstance().currentUser?.uid
-        val callId = intent.getStringExtra(EXTRA_CALL_ID)
-        if (uid == null || callId == null) {
+        val uid = Account.userId
+        val id = intent.getStringExtra(EXTRA_CALL_ID)
+        if (uid == null || id == null) {
             finish()
             return
         }
         me = uid
+        callId = id
         NotificationManagerCompat.from(this).cancel(callId.hashCode())
 
         findViewById<View>(R.id.ll_incoming_decline).setOnClickListener { decline() }
@@ -74,24 +82,25 @@ class IncomingCallActivity : AppCompatActivity() {
         }
 
         // Follow the call: if the caller hangs up (or it times out), stop ringing and close
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val session = CallSession.from(snapshot)
-                if (session == null || session.status != CallStore.STATUS_RINGING) {
-                    if (!answered) {
-                        Toast.makeText(this@IncomingCallActivity, R.string.call_missed_toast, Toast.LENGTH_SHORT).show()
-                        finish()
-                    }
-                    return
-                }
-                if (call == null) show(session)
-                call = session
-            }
+        handler.post(poll)
+    }
 
-            override fun onCancelled(error: DatabaseError) = finish()
+    private fun check() {
+        CallStore.get(callId, tag = this) { session, result ->
+            if (answered || isFinishing) return@get
+            if (session == null) {
+                // No connection: keep ringing and ask again; the call is gone: close
+                if (result.status == 403 || result.status == 404) finish()
+                return@get
+            }
+            if (session.status != CallStore.STATUS_RINGING) {
+                Toast.makeText(this, R.string.call_missed_toast, Toast.LENGTH_SHORT).show()
+                finish()
+                return@get
+            }
+            if (call == null) show(session)
+            call = session
         }
-        CallStore.session(callId).addValueEventListener(listener)
-        statusListener = listener
     }
 
     private fun show(session: CallSession) {
@@ -102,16 +111,11 @@ class IncomingCallActivity : AppCompatActivity() {
             .setImageResource(if (session.video) R.drawable.ic_videocam else R.drawable.ic_call)
         val avatar = findViewById<TextView>(R.id.tv_incoming_avatar)
         avatar.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(caller)))
-        Session.usersRef().child(caller).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val name = Session.displayName(snapshot)
-                findViewById<TextView>(R.id.tv_incoming_name).text = name
-                avatar.text = Session.initialsOf(name)
-                ImageUtils.showPhoto(findViewById(R.id.iv_incoming_avatar), snapshot.child("photo").getValue(String::class.java))
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        LocalDb.user(caller)?.let { person ->
+            findViewById<TextView>(R.id.tv_incoming_name).text = person.name
+            avatar.text = Session.initialsOf(person.name)
+            Media.showAvatar(findViewById(R.id.iv_incoming_avatar), person.photo)
+        }
 
         // The phone's ringtone, on a loop until answered
         ringtone = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
@@ -127,32 +131,37 @@ class IncomingCallActivity : AppCompatActivity() {
         ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
     }
 
+    // Picks up on the server first, so the caller's screen starts counting; then the call screen joins the channel
     private fun accept() {
         val session = call ?: return
+        if (answered) return
         answered = true
-        CallStore.setStatus(session.id, CallStore.STATUS_ACCEPTED)
-        CallStore.clearIncoming(me)
-        val screen = if (session.video) VideoCallActivity::class.java else VoiceCallActivity::class.java
-        val intent = Intent(this, screen)
-        intent.putExtra(VoiceCallActivity.EXTRA_CALL_ID, session.id)
-        startActivity(intent)
-        finish()
+        handler.removeCallbacks(poll)
+        ringtone?.stop()
+        CallStore.answer(session.id, accept = true) { ok ->
+            if (!ok) {
+                Toast.makeText(this, R.string.call_missed_toast, Toast.LENGTH_SHORT).show()
+                finish()
+                return@answer
+            }
+            val screen = if (session.video) VideoCallActivity::class.java else VoiceCallActivity::class.java
+            val intent = Intent(this, screen)
+            intent.putExtra(VoiceCallActivity.EXTRA_CALL_ID, session.id)
+            startActivity(intent)
+            finish()
+        }
     }
 
     private fun decline() {
-        val session = call
         answered = true
-        if (session != null) {
-            CallStore.setStatus(session.id, CallStore.STATUS_DECLINED)
-        }
-        CallStore.clearIncoming(me)
+        CallStore.answer(callId, accept = false)
         finish()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         ringtone?.stop()
-        val callId = intent.getStringExtra(EXTRA_CALL_ID) ?: return
-        statusListener?.let { CallStore.session(callId).removeEventListener(it) }
+        handler.removeCallbacks(poll)
+        // Not Api.cancel: a decline sent just before closing must still reach the server
     }
 }

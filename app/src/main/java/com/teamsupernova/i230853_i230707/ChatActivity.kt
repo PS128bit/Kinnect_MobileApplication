@@ -376,13 +376,23 @@ class ChatActivity : AppCompatActivity() {
         if (hasCallPermissions(video)) placeCall(video) else askCallPermissions.launch(callPermissions(video))
     }
 
-    // Creates the call (it rings on their side) and opens the call screen
+    // Creates the call on the server (it rings on their side), then opens the call screen
+    private var placingCall = false
+
     private fun placeCall(video: Boolean) {
-        val callId = CallStore.start(this, me, otherUid, video) ?: return
-        val screen = if (video) VideoCallActivity::class.java else VoiceCallActivity::class.java
-        val call = Intent(this, screen)
-        call.putExtra(VoiceCallActivity.EXTRA_CALL_ID, callId)
-        startActivity(call)
+        if (placingCall) return
+        placingCall = true
+        CallStore.start(me, otherUid, video, tag = this) { call ->
+            placingCall = false
+            if (call == null) {
+                Toast.makeText(this, R.string.call_failed, Toast.LENGTH_SHORT).show()
+                return@start
+            }
+            val screen = if (video) VideoCallActivity::class.java else VoiceCallActivity::class.java
+            val intent = Intent(this, screen)
+            intent.putExtra(VoiceCallActivity.EXTRA_CALL_ID, call.id)
+            startActivity(intent)
+        }
     }
 
     // Long press: Reply, Heart, Copy, and Edit / Delete for your own messages in their first 5 minutes

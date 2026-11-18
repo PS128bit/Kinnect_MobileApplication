@@ -4,9 +4,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceView
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.ValueEventListener
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
@@ -16,8 +13,9 @@ import io.agora.rtc2.video.VideoCanvas
 
 /*
   Runs one call for the Voice call and Video call screens: joins the Agora channel (with a token made by AgoraToken),
-  follows the call's status in the database, counts the time once the other person joins,
-  and hangs up cleanly from either side. The caller gives up after 30 seconds of ringing (missed call).
+  asks our server for the call's status every second (calls/get.php), counts the time once the other person joins,
+  and hangs up cleanly from either side (calls/end.php: the server writes the call log).
+  The caller gives up after 30 seconds of ringing (missed call).
   It lives on while the screen is turned (the new screen picks it up again through CallController.active).
  */
 class CallController(
@@ -37,6 +35,7 @@ class CallController(
 
     companion object {
         private const val RING_TIMEOUT = 30_000L
+        private const val STATUS_POLL_MS = 1_000L
 
         // The call in progress, if any
         var active: CallController? = null
@@ -56,8 +55,12 @@ class CallController(
     private var engine: RtcEngine? = null
     private var connectedAt = 0L
     private var finished = false
-    private val statusRef = CallStore.session(call.id).child("status")
-    private var statusListener: ValueEventListener? = null
+    private val statusPoll = object : Runnable {
+        override fun run() {
+            checkStatus()
+            if (!finished) mainThread.postDelayed(this, STATUS_POLL_MS)
+        }
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -140,23 +143,24 @@ class CallController(
 
     // Declined / ended / missed by the other side closes this screen too
     private fun watchStatus() {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                when (snapshot.getValue(String::class.java)) {
-                    CallStore.STATUS_ACCEPTED -> if (connectedAt == 0L) showStatus(context.getString(R.string.call_connecting))
-                    CallStore.STATUS_DECLINED -> {
-                        showStatus(context.getString(R.string.call_declined))
-                        mainThread.postDelayed({ hangUp(CallStore.STATUS_DECLINED) }, 1200)
-                    }
-                    CallStore.STATUS_ENDED -> hangUp(CallStore.STATUS_ENDED)
-                    CallStore.STATUS_MISSED -> hangUp(CallStore.STATUS_MISSED)
-                }
-            }
+        mainThread.post(statusPoll)
+    }
 
-            override fun onCancelled(error: DatabaseError) {}
+    private fun checkStatus() {
+        CallStore.get(call.id, tag = this) { session, result ->
+            if (finished) return@get
+            if (result.status == 404) return@get hangUp(CallStore.STATUS_ENDED)
+            when (session?.status) {
+                CallStore.STATUS_ACCEPTED -> if (connectedAt == 0L) showStatus(context.getString(R.string.call_connecting))
+                CallStore.STATUS_DECLINED -> {
+                    mainThread.removeCallbacks(statusPoll)
+                    showStatus(context.getString(R.string.call_declined))
+                    mainThread.postDelayed({ hangUp(CallStore.STATUS_DECLINED) }, 1200)
+                }
+                CallStore.STATUS_ENDED -> hangUp(CallStore.STATUS_ENDED)
+                CallStore.STATUS_MISSED -> hangUp(CallStore.STATUS_MISSED)
+            }
         }
-        statusRef.addValueEventListener(listener)
-        statusListener = listener
     }
 
     private fun onConnected(uid: Int) {
@@ -174,20 +178,12 @@ class CallController(
     private fun seconds(): Int = if (connectedAt == 0L) 0 else ((System.currentTimeMillis() - connectedAt) / 1000).toInt()
 
     // Red button, the other person leaving, or the status changing: leave the channel and close (only once).
-    // statusFromOther = the status the other side already set (then it isn't written again).
+    // statusFromOther = the call is already over on the server (then it isn't ended again).
     fun hangUp(statusFromOther: String? = null) {
         if (finished) return
         finished = true
-        val seconds = seconds()
-        val status = statusFromOther ?: when {
-            connectedAt != 0L -> CallStore.STATUS_ENDED
-            isCaller -> CallStore.STATUS_MISSED
-            else -> CallStore.STATUS_DECLINED
-        }
-        if (statusFromOther == null) CallStore.setStatus(call.id, status)
-        CallStore.clearIncoming(call.callee)
-        // The caller writes the call log (once) for both people
-        if (isCaller) CallStore.log(call, status, seconds)
+        // The server decides ended (with the duration) / missed / declined and adds the call to the chat
+        if (statusFromOther == null) CallStore.end(call.id)
         release()
         ui.close()
     }
@@ -213,8 +209,7 @@ class CallController(
 
     fun release() {
         mainThread.removeCallbacksAndMessages(null)
-        statusListener?.let { statusRef.removeEventListener(it) }
-        statusListener = null
+        Api.cancel(this)
         engine?.let {
             it.leaveChannel()
             if (call.video) it.stopPreview()

@@ -33,6 +33,10 @@ class KinnectMessagingService : FirebaseMessagingService() {
         val me = Account.userId ?: return
         when (data[Push.KEY_TYPE]) {
             CallStore.PUSH_TYPE_CALL -> showCall(data, data[CallStore.KEY_CALL_ID] ?: return)
+            // The caller hung up before you answered: take the ringing notification away
+            CallStore.PUSH_TYPE_CALL_ENDED -> data[CallStore.KEY_CALL_ID]?.let {
+                NotificationManagerCompat.from(this).cancel(it.hashCode())
+            }
             Push.TYPE_FRIEND_REQUEST, Push.TYPE_FRIEND_ACCEPTED -> showFriend(data, from)
             else -> showMessage(data, me, from)
         }
@@ -96,9 +100,12 @@ class KinnectMessagingService : FirebaseMessagingService() {
     }
 
     // Incoming call while the app is in the background: tapping it opens the Incoming call screen.
-    // (With the app open, CallWatcher opens that screen itself.)
+    // With the app open, the Incoming call screen opens straight away.
     private fun showCall(data: Map<String, String>, callId: String) {
-        if (KinnectApp.isVisible) return
+        if (KinnectApp.isVisible) {
+            CallWatcher.open(applicationContext, callId)
+            return
+        }
         val incoming = Intent(this, IncomingCallActivity::class.java)
             .putExtra(IncomingCallActivity.EXTRA_CALL_ID, callId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

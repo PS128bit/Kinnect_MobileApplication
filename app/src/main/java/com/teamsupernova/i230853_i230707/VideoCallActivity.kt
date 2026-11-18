@@ -9,6 +9,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -16,10 +17,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.ValueEventListener
 
 /*
   EXTRA SCREEN · Video call
@@ -48,7 +45,7 @@ class VideoCallActivity : AppCompatActivity(), CallController.Ui {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val me = FirebaseAuth.getInstance().currentUser?.uid
+        val me = Account.userId
         val callId = intent.getStringExtra(EXTRA_CALL_ID)
         if (me == null || callId == null) {
             finish()
@@ -76,39 +73,31 @@ class VideoCallActivity : AppCompatActivity(), CallController.Ui {
             controller?.setCameraOff(cameraOff)
         }
 
-        CallStore.session(callId).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val call = CallSession.from(snapshot)
-                if (call == null || isFinishing) {
-                    finish()
-                    return
-                }
-                showPerson(call.otherThan(me))
-                // Your camera in the small box (on top of the other video)
-                val local = SurfaceView(this@VideoCallActivity)
-                local.setZOrderMediaOverlay(true)
-                findViewById<FrameLayout>(R.id.fl_video_local).addView(local)
-                controller = CallController(this@VideoCallActivity, call, me, this@VideoCallActivity)
-                controller?.start(local)
+        // The call from our server (who it's with, voice or video), then join it
+        CallStore.get(callId, tag = this) { call, _ ->
+            if (call == null || isFinishing || call.status !in listOf(CallStore.STATUS_RINGING, CallStore.STATUS_ACCEPTED)) {
+                if (call != null) Toast.makeText(this, R.string.call_missed_toast, Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, R.string.call_failed, Toast.LENGTH_SHORT).show()
+                finish()
+                return@get
             }
-
-            override fun onCancelled(error: DatabaseError) = finish()
-        })
+            showPerson(call.otherThan(me))
+            // Your camera in the small box (on top of the other video)
+            val local = SurfaceView(this)
+            local.setZOrderMediaOverlay(true)
+            findViewById<FrameLayout>(R.id.fl_video_local).addView(local)
+            controller = CallController(this, call, me, this)
+            controller?.start(local)
+        }
     }
 
     private fun showPerson(uid: String) {
         val avatar = findViewById<TextView>(R.id.tv_video_avatar)
         avatar.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(uid)))
-        Session.usersRef().child(uid).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val name = Session.displayName(snapshot)
-                findViewById<TextView>(R.id.tv_video_name).text = name
-                avatar.text = Session.initialsOf(name)
-                ImageUtils.showPhoto(findViewById(R.id.iv_video_avatar), snapshot.child("photo").getValue(String::class.java))
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        val person = LocalDb.user(uid) ?: return
+        findViewById<TextView>(R.id.tv_video_name).text = person.name
+        avatar.text = Session.initialsOf(person.name)
+        Media.showAvatar(findViewById(R.id.iv_video_avatar), person.photo)
     }
 
     private fun hangUp() {
