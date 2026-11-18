@@ -10,13 +10,19 @@ import org.json.JSONObject
 
 /*
   The phone's own copy of the data (SQLite), so screens open instantly and still work offline:
-  users, the signed-in user's friends / requests, the feed, notifications, a few cached screens,
-  and pending_actions — everything done offline, waiting to be sent to the server in order.
+  users, the signed-in user's friends / requests, the feed, comments, stories, chats and messages,
+  notifications, a few cached screens, and pending_actions — everything done offline, waiting to be sent
+  to the server in order.
  */
 object LocalDb {
 
     private const val NAME = "kinnect.db"
-    private const val VERSION = 1
+    // 2: comments, stories, chats and messages
+    private const val VERSION = 2
+    private val TABLES = listOf(
+        "users", "relations", "posts", "notifications", "cache", "pending_actions",
+        "comments", "stories", "chats", "messages"
+    )
 
     private lateinit var helper: Helper
     private val db: SQLiteDatabase get() = helper.writableDatabase
@@ -62,21 +68,54 @@ object LocalDb {
                     endpoint TEXT NOT NULL, params TEXT NOT NULL, files TEXT NOT NULL DEFAULT '[]',
                     entity_id TEXT, created_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT)"""
             )
+            createVersion2(db)
         }
 
+        // New tables are added; nothing already saved (like actions still waiting to sync) is lost
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            for (table in listOf("users", "relations", "posts", "notifications", "cache", "pending_actions")) {
-                db.execSQL("DROP TABLE IF EXISTS $table")
-            }
-            onCreate(db)
+            if (oldVersion < 2) createVersion2(db)
+        }
+
+        private fun createVersion2(db: SQLiteDatabase) {
+            // likes = JSON list of user ids. pending = written offline, failed = the server refused it.
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS comments (
+                    id TEXT PRIMARY KEY, post_id TEXT NOT NULL, user_id TEXT NOT NULL, parent_id TEXT, reply_to_id TEXT,
+                    text TEXT NOT NULL DEFAULT '', image TEXT, created_at INTEGER NOT NULL, likes TEXT NOT NULL DEFAULT '[]',
+                    pending INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0)"""
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_comments_post ON comments (post_id)")
+            // viewers = JSON list of user ids (your own stories only)
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS stories (
+                    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, type TEXT NOT NULL, label TEXT NOT NULL DEFAULT '',
+                    audience TEXT NOT NULL DEFAULT 'your', media TEXT, thumb TEXT, created_at INTEGER NOT NULL,
+                    viewers TEXT NOT NULL DEFAULT '[]', reaction_count INTEGER NOT NULL DEFAULT 0,
+                    seen INTEGER NOT NULL DEFAULT 0, pending INTEGER NOT NULL DEFAULT 0)"""
+            )
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS chats (
+                    chat_id TEXT PRIMARY KEY, other_id TEXT NOT NULL, last_type TEXT NOT NULL DEFAULT 'text',
+                    last_text TEXT NOT NULL DEFAULT '', last_sender TEXT NOT NULL DEFAULT '', last_time INTEGER NOT NULL DEFAULT 0,
+                    unread INTEGER NOT NULL DEFAULT 0, their_last_read INTEGER NOT NULL DEFAULT 0)"""
+            )
+            // post = the shared post's card as JSON; hearts = JSON list of user ids
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS messages (
+                    id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, sender_id TEXT NOT NULL, type TEXT NOT NULL,
+                    text TEXT NOT NULL DEFAULT '', media TEXT, thumb TEXT, media_name TEXT, media_size INTEGER,
+                    post_id TEXT, post TEXT, reply_to TEXT, hearts TEXT NOT NULL DEFAULT '[]',
+                    edited INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL DEFAULT 0,
+                    pending INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0)"""
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages (chat_id, created_at)")
         }
     }
 
     // Log out: nothing of this account stays on the phone
     fun clearAll() {
-        for (table in listOf("users", "relations", "posts", "notifications", "cache", "pending_actions")) {
-            db.delete(table, null, null)
-        }
+        for (table in TABLES) db.delete(table, null, null)
     }
 
     private inline fun <T> Cursor.mapRows(block: (Cursor) -> T): List<T> = use {
@@ -231,15 +270,25 @@ object LocalDb {
         db.insertWithOnConflict("posts", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    // A fresh feed from the server; posts made offline that haven't synced yet stay
+    /*
+      A fresh feed from the server; posts made offline that haven't synced yet stay. A post with a reaction or
+      comment still waiting to sync keeps the phone's reactions and comment count until it has synced.
+     */
     fun replaceFeed(posts: List<JSONObject>) {
         db.beginTransaction()
         try {
+            val localChanges = feed(500).filter { hasPendingActionsFor(it.id) }.associateBy { it.id }
             db.delete("posts", "pending = 0 AND failed = 0", null)
             val waiting = db.query("posts", arrayOf("id"), "pending = 1 OR failed = 1", null, null, null, null)
                 .mapRows { it.str("id")!! }.toSet()
             for (post in posts) {
-                if (post.getString("id") in waiting) db.delete("posts", "id = ?", arrayOf(post.getString("id")))
+                val id = post.getString("id")
+                if (id in waiting) db.delete("posts", "id = ?", arrayOf(id))
+                val local = localChanges[id]
+                if (local != null) {
+                    post.put("reactions", JSONObject(local.reactions))
+                    post.put("comment_count", local.commentCount)
+                }
                 savePost(post)
             }
             db.setTransactionSuccessful()
@@ -249,7 +298,12 @@ object LocalDb {
     }
 
     fun feed(limit: Int = 100): List<Post> =
-        db.query("posts", null, null, null, null, null, "created_at DESC", limit.toString()).mapRows { c ->
+        db.query("posts", null, null, null, null, null, "created_at DESC", limit.toString()).mapRows { postFrom(it) }
+
+    fun post(id: String): Post? =
+        db.query("posts", null, "id = ?", arrayOf(id), null, null, null).mapRows { postFrom(it) }.firstOrNull()
+
+    private fun postFrom(c: Cursor): Post =
             Post(
                 id = c.str("id")!!,
                 authorUid = c.str("author_id")!!,
@@ -265,7 +319,19 @@ object LocalDb {
                 pending = c.int("pending") == 1,
                 failed = c.int("failed") == 1
             )
-        }
+
+    // Your reaction on a post, changed on the phone straight away (null = no reaction)
+    fun setMyReaction(postId: String, me: String, type: String?) {
+        val post = post(postId) ?: return
+        val reactions = JSONObject()
+        for ((uid, t) in post.reactions) if (uid != me) reactions.put(uid, t)
+        if (type != null) reactions.put(me, type)
+        db.update("posts", ContentValues().apply { put("reactions", reactions.toString()) }, "id = ?", arrayOf(postId))
+    }
+
+    fun changeCommentCount(postId: String, by: Int) {
+        db.execSQL("UPDATE posts SET comment_count = MAX(0, comment_count + ?) WHERE id = ?", arrayOf<Any?>(by, postId))
+    }
 
     fun markPostFailed(id: String) {
         db.update("posts", ContentValues().apply { put("pending", 0); put("failed", 1) }, "id = ?", arrayOf(id))
@@ -273,6 +339,311 @@ object LocalDb {
 
     fun deletePost(id: String) {
         db.delete("posts", "id = ?", arrayOf(id))
+    }
+
+    // ---------------------------------------------------------------- comments
+
+    // Server comments for a post replace the saved ones; comments written offline stay
+    fun replaceComments(postId: String, comments: List<JSONObject>) {
+        db.beginTransaction()
+        try {
+            val waiting = db.query("comments", arrayOf("id"), "post_id = ? AND (pending = 1 OR failed = 1)", arrayOf(postId),
+                null, null, null).mapRows { it.str("id")!! }.toSet()
+            db.delete("comments", "post_id = ? AND pending = 0 AND failed = 0", arrayOf(postId))
+            for (comment in comments) {
+                if (comment.optString("id") in waiting) continue
+                saveComment(comment)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun saveComment(comment: JSONObject, pending: Boolean = false) {
+        val values = ContentValues().apply {
+            put("id", comment.getString("id"))
+            put("post_id", comment.getString("post_id"))
+            put("user_id", comment.getString("user_id"))
+            put("parent_id", comment.stringOrNull("parent_id"))
+            put("reply_to_id", comment.stringOrNull("reply_to_id"))
+            put("text", comment.optString("text"))
+            put("image", comment.stringOrNull("image"))
+            put("created_at", comment.optLong("created_at", System.currentTimeMillis()))
+            put("likes", (comment.optJSONArray("likes") ?: JSONArray()).toString())
+            put("pending", if (pending) 1 else 0)
+            put("failed", 0)
+        }
+        db.insertWithOnConflict("comments", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun comments(postId: String): List<Comment> =
+        db.query("comments", null, "post_id = ?", arrayOf(postId), null, null, "created_at ASC").mapRows { commentFrom(it) }
+
+    fun comment(id: String): Comment? =
+        db.query("comments", null, "id = ?", arrayOf(id), null, null, null).mapRows { commentFrom(it) }.firstOrNull()
+
+    private fun commentFrom(c: Cursor) = Comment(
+        id = c.str("id")!!,
+        postId = c.str("post_id")!!,
+        uid = c.str("user_id")!!,
+        text = c.str("text") ?: "",
+        image = c.str("image"),
+        parentId = c.str("parent_id"),
+        replyToUid = c.str("reply_to_id"),
+        timestamp = c.long("created_at"),
+        likes = JSONArray(c.str("likes") ?: "[]").strings().toSet(),
+        pending = c.int("pending") == 1,
+        failed = c.int("failed") == 1
+    )
+
+    fun setCommentLikes(id: String, likes: Collection<String>) {
+        db.update("comments", ContentValues().apply { put("likes", likes.toList().toJsonArray().toString()) }, "id = ?", arrayOf(id))
+    }
+
+    fun deleteComment(id: String) {
+        db.delete("comments", "id = ? OR parent_id = ?", arrayOf(id, id))
+    }
+
+    fun markCommentFailed(id: String) {
+        db.update("comments", ContentValues().apply { put("pending", 0); put("failed", 1) }, "id = ?", arrayOf(id))
+    }
+
+    // ---------------------------------------------------------------- stories
+
+    // The server's active stories replace the saved ones; stories shared offline stay until they're uploaded
+    fun replaceStories(stories: List<JSONObject>) {
+        db.beginTransaction()
+        try {
+            val waiting = db.query("stories", arrayOf("id"), "pending = 1", null, null, null, null).mapRows { it.str("id")!! }.toSet()
+            db.delete("stories", "pending = 0", null)
+            for (story in stories) if (story.optString("id") !in waiting) saveStory(story)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun saveStory(story: JSONObject, pending: Boolean = false) {
+        val viewers = story.optJSONArray("viewers").objects().map { it.optString("id") }
+        val values = ContentValues().apply {
+            put("id", story.getString("id"))
+            put("user_id", story.getString("user_id"))
+            put("type", story.optString("type", StoryStore.TYPE_IMAGE))
+            put("label", story.optString("label"))
+            put("audience", story.optString("audience", StoryStore.AUDIENCE_YOUR))
+            put("media", story.stringOrNull("media"))
+            put("thumb", story.stringOrNull("thumb"))
+            put("created_at", story.optLong("created_at", System.currentTimeMillis()))
+            put("viewers", viewers.toJsonArray().toString())
+            put("reaction_count", story.optInt("reaction_count"))
+            put("seen", if (story.optBoolean("seen")) 1 else 0)
+            put("pending", if (pending) 1 else 0)
+        }
+        db.insertWithOnConflict("stories", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    // Only stories still within their 24 hours, oldest first. Older ones are deleted from the phone here.
+    fun stories(): List<Story> {
+        db.delete("stories", "created_at < ?", arrayOf((System.currentTimeMillis() - StoryStore.LIFETIME).toString()))
+        return db.query("stories", null, null, null, null, null, "created_at ASC").mapRows { c ->
+            Story(
+                id = c.str("id")!!,
+                uid = c.str("user_id")!!,
+                isVideo = c.str("type") == StoryStore.TYPE_VIDEO,
+                label = c.str("label") ?: "",
+                audience = c.str("audience") ?: StoryStore.AUDIENCE_YOUR,
+                media = c.str("media"),
+                thumb = c.str("thumb"),
+                createdAt = c.long("created_at"),
+                viewers = JSONArray(c.str("viewers") ?: "[]").strings(),
+                reactionCount = c.int("reaction_count"),
+                seen = c.int("seen") == 1,
+                pending = c.int("pending") == 1
+            )
+        }
+    }
+
+    fun markStorySeen(id: String) {
+        db.update("stories", ContentValues().apply { put("seen", 1) }, "id = ?", arrayOf(id))
+    }
+
+    fun deleteStory(id: String) {
+        db.delete("stories", "id = ?", arrayOf(id))
+    }
+
+    // ---------------------------------------------------------------- chats and messages
+
+    fun replaceChats(chats: List<JSONObject>) {
+        db.beginTransaction()
+        try {
+            db.delete("chats", null, null)
+            for (chat in chats) {
+                val values = ContentValues().apply {
+                    put("chat_id", chat.getString("chat_id"))
+                    put("other_id", chat.getString("other_id"))
+                    put("last_type", chat.optString("last_type", ChatStore.TYPE_TEXT))
+                    put("last_text", chat.optString("last_text"))
+                    put("last_sender", chat.optString("last_sender"))
+                    put("last_time", chat.optLong("last_time"))
+                    put("unread", chat.optInt("unread"))
+                    put("their_last_read", chat.optLong("their_last_read"))
+                }
+                db.insertWithOnConflict("chats", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    // A message sent from this phone shows at the top of Chats straight away
+    fun putChatPreview(chatId: String, otherId: String, type: String, text: String, sender: String, time: Long) {
+        val old = chats().firstOrNull { it.chatId == chatId }
+        val values = ContentValues().apply {
+            put("chat_id", chatId)
+            put("other_id", otherId)
+            put("last_type", type)
+            put("last_text", text)
+            put("last_sender", sender)
+            put("last_time", time)
+            put("unread", old?.unread ?: 0)
+            put("their_last_read", old?.theirLastRead ?: 0L)
+        }
+        db.insertWithOnConflict("chats", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun chats(): List<ChatListAdapter.Row> =
+        db.query("chats", null, null, null, null, null, "last_time DESC").mapRows {
+            ChatListAdapter.Row(
+                chatId = it.str("chat_id")!!,
+                otherUid = it.str("other_id")!!,
+                lastMessage = it.str("last_text") ?: "",
+                lastType = it.str("last_type") ?: ChatStore.TYPE_TEXT,
+                lastSender = it.str("last_sender") ?: "",
+                lastTime = it.long("last_time"),
+                unread = it.int("unread"),
+                theirLastRead = it.long("their_last_read")
+            )
+        }
+
+    fun setChatRead(chatId: String) {
+        db.update("chats", ContentValues().apply { put("unread", 0) }, "chat_id = ?", arrayOf(chatId))
+    }
+
+    fun setTheirLastRead(chatId: String, time: Long) {
+        db.update("chats", ContentValues().apply { put("their_last_read", time) }, "chat_id = ?", arrayOf(chatId))
+    }
+
+    // Conversations with unread messages (the Chats badge)
+    fun unreadChats(): Int =
+        db.rawQuery("SELECT COUNT(*) FROM chats WHERE unread > 0", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    /*
+      Saves messages from the server. A message changed on this phone that hasn't synced yet (pending) keeps
+      the phone's version, unless force is set (the server has just confirmed that very change).
+     */
+    fun saveMessages(messages: List<JSONObject>, force: Boolean = false) {
+        if (messages.isEmpty()) return
+        db.beginTransaction()
+        try {
+            val waiting = if (force) emptySet() else
+                db.query("messages", arrayOf("id"), "pending = 1", null, null, null, null).mapRows { it.str("id")!! }.toSet()
+            for (message in messages) {
+                if (message.optString("id") in waiting) continue
+                saveMessage(message, pending = false)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun saveMessage(message: JSONObject, pending: Boolean) {
+        val values = ContentValues().apply {
+            put("id", message.getString("id"))
+            put("chat_id", message.getString("chat_id"))
+            put("sender_id", message.getString("sender_id"))
+            put("type", message.optString("type", ChatStore.TYPE_TEXT))
+            put("text", message.optString("text"))
+            put("media", message.stringOrNull("media"))
+            put("thumb", message.stringOrNull("thumb"))
+            put("media_name", message.stringOrNull("media_name"))
+            val size = message.optLong("media_size", -1L)
+            if (size < 0) putNull("media_size") else put("media_size", size)
+            put("post_id", message.stringOrNull("post_id"))
+            put("post", message.optJSONObject("post")?.toString())
+            put("reply_to", message.stringOrNull("reply_to"))
+            put("hearts", (message.optJSONArray("hearts") ?: JSONArray()).toString())
+            put("edited", if (message.optBoolean("edited")) 1 else 0)
+            put("deleted", if (message.optBoolean("deleted")) 1 else 0)
+            put("created_at", message.optLong("created_at", System.currentTimeMillis()))
+            put("updated_at", message.optLong("updated_at"))
+            put("pending", if (pending) 1 else 0)
+            put("failed", 0)
+        }
+        db.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun messages(chatId: String, limit: Int = 300): List<Message> =
+        db.query("messages", null, "chat_id = ?", arrayOf(chatId), null, null, "created_at DESC", limit.toString())
+            .mapRows { messageFrom(it) }.reversed()
+
+    fun message(id: String): Message? =
+        db.query("messages", null, "id = ?", arrayOf(id), null, null, null).mapRows { messageFrom(it) }.firstOrNull()
+
+    private fun messageFrom(c: Cursor) = Message(
+        id = c.str("id")!!,
+        chatId = c.str("chat_id")!!,
+        senderUid = c.str("sender_id")!!,
+        type = c.str("type") ?: ChatStore.TYPE_TEXT,
+        text = c.str("text") ?: "",
+        media = c.str("media"),
+        thumb = c.str("thumb"),
+        mediaName = c.str("media_name"),
+        mediaSize = c.getColumnIndexOrThrow("media_size").let { if (c.isNull(it)) null else c.getLong(it) },
+        postId = c.str("post_id"),
+        post = c.str("post")?.let { runCatching { JSONObject(it) }.getOrNull() },
+        replyTo = c.str("reply_to"),
+        hearts = JSONArray(c.str("hearts") ?: "[]").strings().toSet(),
+        edited = c.int("edited") == 1,
+        deleted = c.int("deleted") == 1,
+        timestamp = c.long("created_at"),
+        updatedAt = c.long("updated_at"),
+        pending = c.int("pending") == 1,
+        failed = c.int("failed") == 1
+    )
+
+    // Newest server change time in a chat: the next "what changed since" question starts there
+    fun lastMessageUpdate(chatId: String): Long =
+        db.rawQuery("SELECT MAX(updated_at) FROM messages WHERE chat_id = ? AND pending = 0", arrayOf(chatId))
+            .use { if (it.moveToFirst()) it.getLong(0) else 0L }
+
+    // An edit / delete / heart made on this phone, shown at once and marked pending
+    fun changeMessage(id: String, text: String? = null, edited: Boolean? = null, deleted: Boolean? = null, hearts: Set<String>? = null) {
+        val values = ContentValues().apply {
+            text?.let { put("text", it) }
+            edited?.let { put("edited", if (it) 1 else 0) }
+            deleted?.let {
+                put("deleted", if (it) 1 else 0)
+                if (it) {
+                    putNull("media")
+                    putNull("thumb")
+                    putNull("post")
+                }
+            }
+            hearts?.let { put("hearts", it.toList().toJsonArray().toString()) }
+            put("pending", 1)
+        }
+        db.update("messages", values, "id = ?", arrayOf(id))
+    }
+
+    fun markMessageFailed(id: String) {
+        db.update("messages", ContentValues().apply { put("pending", 0); put("failed", 1) }, "id = ?", arrayOf(id))
+    }
+
+    fun setMessagePending(id: String, pending: Boolean) {
+        db.update("messages", ContentValues().apply { put("pending", if (pending) 1 else 0) }, "id = ?", arrayOf(id))
     }
 
     // ---------------------------------------------------------------- notifications

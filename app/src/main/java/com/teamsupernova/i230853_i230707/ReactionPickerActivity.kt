@@ -13,33 +13,19 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ValueEventListener
+import org.json.JSONObject
 
 /*
   SCREEN 05 · Reaction picker
   The post dimmed with the six reaction faces on top. Your current reaction is the big face with its name above it.
   Tap a face to react (same face again = remove). Tap the dim layer to close. Opened from Like on a Home post.
+  The post comes from SQLite (offline too) and posts/get.php, which also brings its most relevant comment.
  */
 class ReactionPickerActivity : AppCompatActivity() {
 
-    companion object {
-        private const val PHOTO_SIZE = 1080
-    }
-
     private lateinit var me: String
-    private lateinit var postRef: DatabaseReference
-    private var postListener: ValueEventListener? = null
-    private var commentsListener: ValueEventListener? = null
-    // Whose comment is in the preview, so their name is only loaded when it changes
-    private var shownCommenter: String? = null
+    private lateinit var postId: String
     private var post: Post? = null
-    private var authorLoaded = false
-    private var photoLoaded = false
 
     // Faces in the same order as Reactions.TYPES
     private lateinit var faces: List<ImageView>
@@ -57,13 +43,14 @@ class ReactionPickerActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
-        val postId = intent.getStringExtra(Post.EXTRA_POST_ID)
-        if (user == null || postId == null) {
+        val myId = Account.userId
+        val id = intent.getStringExtra(Post.EXTRA_POST_ID)
+        if (myId == null || id == null) {
             finish()
             return
         }
-        me = user.uid
+        me = myId
+        postId = id
 
         // Back arrow and the dim layer both close the picker
         findViewById<View>(R.id.iv_post_back).setOnClickListener { finish() }
@@ -78,46 +65,40 @@ class ReactionPickerActivity : AppCompatActivity() {
             face.setOnClickListener { react(Reactions.TYPES[index]) }
         }
 
-        // No comment preview until the comments have loaded
+        // No comment preview until it has loaded
         showTopComment(null)
 
-        // The post, live: if someone else reacts while the picker is open the counts update
-        postRef = FirebaseDatabase.getInstance().getReference("posts").child(postId)
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val loaded = if (snapshot.exists()) Post.from(snapshot) else null
-                if (loaded == null) {
-                    // Deleted by its author
-                    Toast.makeText(this@ReactionPickerActivity, R.string.post_unavailable, Toast.LENGTH_SHORT).show()
-                    finish()
-                    return
-                }
-                post = loaded
-                showPost(loaded)
+        // The saved post at once; redrawn when it changes (e.g. someone else reacted and the feed refreshed)
+        LocalDb.post(postId)?.let { showPost(it) }
+        Changes.listen(this, Changes.POSTS) { LocalDb.post(postId)?.let { showPost(it) } }
+
+        // The server's latest version and its most relevant comment
+        Api.get("posts/get.php", mapOf("id" to postId), tag = this) { result ->
+            val json = result.json
+            if (result.status == 404) {
+                // Deleted by its author
+                Toast.makeText(this, R.string.post_unavailable, Toast.LENGTH_SHORT).show()
+                LocalDb.deletePost(postId)
+                Changes.notify(Changes.POSTS)
+                finish()
+                return@get
             }
-
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        postRef.addValueEventListener(listener)
-        postListener = listener
-
-        // The most relevant comment under the post, live
-        val onComments = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                showTopComment(CommentStore.mostRelevant(snapshot.children.mapNotNull { Comment.from(it) }))
+            if (!result.ok || json == null) {
+                if (post == null) finish()
+                return@get
             }
-
-            override fun onCancelled(error: DatabaseError) {}
+            val fresh = json.getJSONObject("post")
+            fresh.optJSONObject("author")?.let { LocalDb.saveUser(it) }
+            // A post you've just reacted to offline keeps your reaction until it has synced
+            if (!LocalDb.hasPendingActionsFor(postId)) LocalDb.savePost(fresh)
+            LocalDb.post(postId)?.let { showPost(it) }
+            showTopComment(json.optJSONObject("top_comment"))
         }
-        CommentStore.ref(postId).addValueEventListener(onComments)
-        commentsListener = onComments
     }
 
     private fun showPost(post: Post) {
-        if (!authorLoaded) {
-            authorLoaded = true
-            showAuthor(post.authorUid)
-        }
+        this.post = post
+        showAuthor(post.authorUid)
 
         findViewById<TextView>(R.id.tv_rp_time).text =
             getString(R.string.post_time_format, TimeAgo.short(this, post.timestamp))
@@ -128,13 +109,9 @@ class ReactionPickerActivity : AppCompatActivity() {
 
         // First photo of the post (if any)
         val ivPhoto = findViewById<ImageView>(R.id.iv_post_detail_photo)
-        if (post.imageCount == 0) {
-            ivPhoto.visibility = View.GONE
-        } else if (!photoLoaded) {
-            photoLoaded = true
-            ivPhoto.visibility = View.VISIBLE
-            PostImages.load(post.id, 0, PHOTO_SIZE) { bitmap -> ivPhoto.setImageBitmap(bitmap) }
-        }
+        val firstPhoto = post.images.firstOrNull()
+        ivPhoto.visibility = if (firstPhoto == null) View.GONE else View.VISIBLE
+        Media.load(ivPhoto, firstPhoto)
 
         // Reaction badges + counts, and the Like button in your reaction's colour
         val icons = listOf<ImageView>(
@@ -155,46 +132,30 @@ class ReactionPickerActivity : AppCompatActivity() {
     private fun showAuthor(uid: String) {
         val tvAvatar = findViewById<TextView>(R.id.tv_rp_avatar)
         tvAvatar.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(uid)))
-        Session.usersRef().child(uid).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val name = Session.displayName(snapshot)
-                findViewById<TextView>(R.id.tv_rp_title).text =
-                    getString(R.string.rp_title, name.substringBefore(" "))
-                findViewById<TextView>(R.id.tv_rp_author).text = name
-                tvAvatar.text = Session.initialsOf(name)
-                ImageUtils.showPhoto(findViewById(R.id.iv_rp_avatar), snapshot.child("photo").getValue(String::class.java))
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        val author = LocalDb.user(uid) ?: return
+        findViewById<TextView>(R.id.tv_rp_title).text = getString(R.string.rp_title, author.name.substringBefore(" "))
+        findViewById<TextView>(R.id.tv_rp_author).text = author.name
+        tvAvatar.text = Session.initialsOf(author.name)
+        Media.showAvatar(findViewById(R.id.iv_rp_avatar), author.photo)
     }
 
     // Grey band + "Most relevant" + the comment; hidden when the post has no comments
-    private fun showTopComment(comment: Comment?) {
+    private fun showTopComment(comment: JSONObject?) {
         val visibility = if (comment == null) View.GONE else View.VISIBLE
         findViewById<View>(R.id.v_rp_comment_band).visibility = visibility
         findViewById<View>(R.id.ll_rp_comment).visibility = visibility
         if (comment == null) return
 
-        findViewById<TextView>(R.id.tv_rp_comment_text).text =
-            comment.text.ifEmpty { getString(R.string.comment_photo_only) }
-        if (shownCommenter == comment.uid) return
-        shownCommenter = comment.uid
-
+        val text = comment.optString("text")
+        findViewById<TextView>(R.id.tv_rp_comment_text).text = text.ifEmpty { getString(R.string.comment_photo_only) }
+        val uid = comment.optString("user_id")
+        val author = comment.optJSONObject("author")?.let { Person.from(it) }
+        val name = author?.name ?: ""
         val tvAvatar = findViewById<TextView>(R.id.tv_rp_comment_avatar)
-        tvAvatar.backgroundTintList =
-            ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(comment.uid)))
-        Session.usersRef().child(comment.uid).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val name = Session.displayName(snapshot)
-                findViewById<TextView>(R.id.tv_rp_comment_name).text = name
-                tvAvatar.text = Session.initialsOf(name)
-                ImageUtils.showPhoto(findViewById(R.id.iv_rp_comment_avatar),
-                    snapshot.child("photo").getValue(String::class.java))
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        tvAvatar.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(uid)))
+        tvAvatar.text = Session.initialsOf(name)
+        findViewById<TextView>(R.id.tv_rp_comment_name).text = name
+        Media.showAvatar(findViewById(R.id.iv_rp_comment_avatar), author?.photo)
     }
 
     // Your reaction's face is big and raised out of the bar; the others are small
@@ -228,7 +189,7 @@ class ReactionPickerActivity : AppCompatActivity() {
         tvTooltip.layoutParams = params
     }
 
-    // Save the reaction and go back to the feed (which updates live)
+    // Save the reaction (shows in the feed at once, synced through the queue) and go back
     private fun react(type: String) {
         val current = post ?: return
         Reactions.choose(current, me, type)
@@ -237,7 +198,6 @@ class ReactionPickerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        postListener?.let { postRef.removeEventListener(it) }
-        commentsListener?.let { CommentStore.ref(postRef.key ?: return).removeEventListener(it) }
+        Api.cancel(this)
     }
 }

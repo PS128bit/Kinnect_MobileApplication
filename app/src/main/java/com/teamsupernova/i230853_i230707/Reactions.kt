@@ -6,11 +6,11 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.widget.ImageViewCompat
-import com.google.firebase.database.FirebaseDatabase
+import org.json.JSONObject
 
 /*
-  Six reactions per post, one per person: posts/{postId}/reactions/{uid} = "like" | "love" | ...
-  Choosing the same one again removes it; choosing another one replaces it.
+  Six reactions per post, one per person (posts/react.php). Choosing the same one again removes it; choosing
+  another one replaces it. The change shows at once and goes through the offline queue.
  */
 object Reactions {
 
@@ -50,17 +50,28 @@ object Reactions {
         else -> R.color.reaction_yellow
     }
 
-    // Saves your reaction. Same as before = take it back. The author gets a notification the first time you react.
+    // Saves your reaction. Same as before = take it back. (The server tells the author the first time you react.)
     fun choose(post: Post, me: String, type: String) {
-        val ref = FirebaseDatabase.getInstance().getReference("posts")
-            .child(post.id).child("reactions").child(me)
-        val previous = post.reactions[me]
-        if (previous == type) {
-            ref.removeValue()
-        } else {
-            ref.setValue(type)
-            if (previous == null) NotificationStore.send(post.authorUid, me, NotificationStore.REACTION, post.id)
+        val newType = if (post.reactions[me] == type) null else type
+        LocalDb.setMyReaction(post.id, me, newType)
+        Changes.notify(Changes.POSTS)
+        val params = JSONObject().put("post_id", post.id).put("type", newType ?: "")
+        Outbox.add(Outbox.REACTION, "posts/react.php", params, entityId = post.id)
+    }
+
+    // The server answered (reply = null: it refused, e.g. the post was deleted)
+    fun onSynced(action: LocalDb.Action, reply: JSONObject?) {
+        val postId = action.entityId ?: return
+        // More changes to this post are still waiting: keep showing the phone's version
+        if (LocalDb.hasPendingActionsFor(postId)) return
+        val post = reply?.optJSONObject("post")
+        if (post == null) {
+            LocalDb.deletePost(postId)
+            PostStore.refresh()
+        } else if (LocalDb.post(postId) != null) {
+            LocalDb.savePost(post)
         }
+        Changes.notify(Changes.POSTS)
     }
 
     // Long press on Like in the feed: Like if you haven't reacted, otherwise remove your reaction

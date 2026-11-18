@@ -15,6 +15,10 @@ object Changes {
     const val FRIENDS = "friends"
     const val POSTS = "posts"
     const val NOTIFICATIONS = "notifications"
+    const val COMMENTS = "comments"
+    const val STORIES = "stories"
+    const val CHATS = "chats"
+    const val MESSAGES = "messages"
     const val NETWORK = "network"
 
     private val mainThread = Handler(Looper.getMainLooper())

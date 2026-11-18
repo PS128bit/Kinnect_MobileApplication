@@ -30,6 +30,16 @@ object Outbox {
     const val FRIEND = "friend"
     const val POST_CREATE = "post_create"
     const val POST_DELETE = "post_delete"
+    const val REACTION = "reaction"
+    const val COMMENT_ADD = "comment_add"
+    const val COMMENT_LIKE = "comment_like"
+    const val COMMENT_DELETE = "comment_delete"
+    const val STORY_UPLOAD = "story_upload"
+    const val STORY_DELETE = "story_delete"
+    const val STORY_REACT = "story_react"
+    const val MESSAGE_SEND = "message_send"
+    // Edit, delete or heart of a message
+    const val MESSAGE_CHANGE = "message_change"
 
     /*
       files: (form field, file on the phone) pairs, e.g. ("images[]", "/data/…/outbox/x.jpg").
@@ -121,7 +131,10 @@ object Sync {
         when (action.type) {
             Outbox.FRIEND -> Friends.onSynced(action, reply)
             Outbox.POST_CREATE -> PostStore.onCreated(action, reply)
-            Outbox.POST_DELETE -> Unit
+            Outbox.REACTION -> Reactions.onSynced(action, reply)
+            Outbox.COMMENT_ADD, Outbox.COMMENT_LIKE, Outbox.COMMENT_DELETE -> CommentStore.onSynced(action, reply)
+            Outbox.STORY_UPLOAD, Outbox.STORY_DELETE, Outbox.STORY_REACT -> StoryStore.onSynced(action, reply)
+            Outbox.MESSAGE_SEND, Outbox.MESSAGE_CHANGE -> ChatStore.onSynced(action, reply)
         }
         // Uploaded: the server has its own copy now
         deleteFiles(action)
@@ -131,7 +144,10 @@ object Sync {
         when (action.type) {
             Outbox.FRIEND -> Friends.onSynced(action, null)
             Outbox.POST_CREATE -> PostStore.onRefused(action)
-            Outbox.POST_DELETE -> Unit
+            Outbox.REACTION -> Reactions.onSynced(action, null)
+            Outbox.COMMENT_ADD, Outbox.COMMENT_LIKE, Outbox.COMMENT_DELETE -> CommentStore.onSynced(action, null)
+            Outbox.STORY_UPLOAD, Outbox.STORY_DELETE, Outbox.STORY_REACT -> StoryStore.onSynced(action, null)
+            Outbox.MESSAGE_SEND, Outbox.MESSAGE_CHANGE -> ChatStore.onRefused(action, result)
         }
         // A refused post stays in the feed as "Couldn't post" with its photos; anything else is cleaned up
         if (action.type != Outbox.POST_CREATE) deleteFiles(action)
