@@ -6,19 +6,18 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ServerValue
-import com.google.firebase.database.ValueEventListener
-import java.io.ByteArrayOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
 
 /*
-  One story: stories/{uid}/{id}: type ("image" / "video"), label, audience ("your" / "close"),
-  allowed/{uid} (close friends at the time it was shared), parts (how many pieces the media is split into), createdAt.
+  One story, as saved on the phone (SQLite table "stories").
+  media / thumb: a path on our server ("uploads/stories/…"), or a file on the phone while it's still uploading.
+  viewers / reactionCount: only for your own stories. seen: you've watched someone else's story.
  */
 data class Story(
     val id: String,
@@ -26,39 +25,22 @@ data class Story(
     val isVideo: Boolean,
     val label: String,
     val audience: String,
-    val allowed: Set<String>,
-    val parts: Int,
-    val createdAt: Long
+    val media: String?,
+    val thumb: String?,
+    val createdAt: Long,
+    val viewers: List<String> = emptyList(),
+    val reactionCount: Int = 0,
+    val seen: Boolean = false,
+    val pending: Boolean = false
 ) {
     // Still within its 24 hours
     val isActive: Boolean get() = System.currentTimeMillis() - createdAt < StoryStore.LIFETIME
-
-    // Your own stories, stories for all friends, and close-friends stories you're on the list for
-    fun visibleTo(me: String): Boolean =
-        uid == me || audience == StoryStore.AUDIENCE_YOUR || me in allowed
-
-    companion object {
-        fun from(snapshot: DataSnapshot, uid: String): Story? {
-            val id = snapshot.key ?: return null
-            return Story(
-                id = id,
-                uid = uid,
-                isVideo = snapshot.child("type").getValue(String::class.java) == StoryStore.TYPE_VIDEO,
-                label = snapshot.child("label").getValue(String::class.java) ?: "",
-                audience = snapshot.child("audience").getValue(String::class.java) ?: StoryStore.AUDIENCE_YOUR,
-                allowed = snapshot.child("allowed").children.mapNotNull { it.key }.toSet(),
-                parts = snapshot.child("parts").getValue(Int::class.java) ?: 1,
-                // A story just shared has no server time yet for a moment: treat it as "now"
-                createdAt = snapshot.child("createdAt").getValue(Long::class.java) ?: System.currentTimeMillis()
-            )
-        }
-    }
 }
 
 /*
-  Sharing, loading and deleting stories. The picture / video is kept in storyMedia/{id}/{0..n}
-  (videos are split into pieces), a small preview in storyThumbs/{id}. Viewers go in storyViews/{owner}/{id},
-  reactions in storyReactions/{owner}/{id}.
+  Sharing, loading and deleting stories through our web services (the stories endpoints).
+  A story is saved on the phone first and uploaded by the sync queue, so you can share one offline.
+  The server removes stories older than 24 hours; the phone deletes them too when it lists them.
  */
 object StoryStore {
 
@@ -70,74 +52,102 @@ object StoryStore {
 
     private const val PHOTO_SIZE = 1080
     private const val THUMB_SIZE = 360
-    // Videos up to 8 MB, saved in pieces of 1 MB of text each
-    private const val MAX_VIDEO_BYTES = 8 * 1024 * 1024
-    private const val PART_LENGTH = 1_000_000
+    // The server takes files up to 25 MB
+    private const val MAX_VIDEO_BYTES = 25L * 1024 * 1024
+    private const val DOWNLOAD_TIMEOUT_MS = 30_000
 
-    private val db get() = FirebaseDatabase.getInstance().reference
     private val mainThread = Handler(Looper.getMainLooper())
 
-    fun ref(uid: String): DatabaseReference = db.child("stories").child(uid)
+    // Saved stories (offline too), oldest first
+    fun stories(): List<Story> = LocalDb.stories()
 
-    fun closeFriendsRef(uid: String): DatabaseReference = db.child("closeFriends").child(uid)
-
-    // Shrinks / encodes on a background thread, then saves everything in one update.
-    // onDone gets null when it worked, or the message to show when it didn't.
-    fun share(
-        context: Context, me: String, uri: Uri, isVideo: Boolean, label: String,
-        audience: String, closeFriends: Set<String>, onDone: (Int?) -> Unit
-    ) {
-        val app = context.applicationContext
-        Thread {
-            val parts: List<String>
-            val thumb: String?
-            if (isVideo) {
-                val bytes = try {
-                    app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                } catch (e: Exception) {
-                    null
-                }
-                if (bytes == null || bytes.size > MAX_VIDEO_BYTES) {
-                    mainThread.post { onDone(if (bytes == null) R.string.story_share_failed else R.string.story_video_too_big) }
-                    return@Thread
-                }
-                parts = Base64.encodeToString(bytes, Base64.NO_WRAP).chunked(PART_LENGTH)
-                thumb = videoThumbnail(app, uri)
-            } else {
-                parts = listOfNotNull(ImageUtils.encode(app, uri, PHOTO_SIZE, square = false, quality = 75))
-                thumb = ImageUtils.encode(app, uri, THUMB_SIZE, square = false, quality = 70)
-            }
-            if (parts.isEmpty()) {
-                mainThread.post { onDone(R.string.story_share_failed) }
-                return@Thread
-            }
-            mainThread.post { save(me, isVideo, label, audience, closeFriends, parts, thumb, onDone) }
-        }.start()
-    }
-
-    private fun save(
-        me: String, isVideo: Boolean, label: String, audience: String, closeFriends: Set<String>,
-        parts: List<String>, thumb: String?, onDone: (Int?) -> Unit
-    ) {
-        val id = ref(me).push().key ?: return onDone(R.string.story_share_failed)
-        val story = mutableMapOf<String, Any>(
-            "type" to if (isVideo) TYPE_VIDEO else TYPE_IMAGE,
-            "label" to label,
-            "audience" to audience,
-            "parts" to parts.size,
-            "createdAt" to ServerValue.TIMESTAMP
-        )
-        if (audience == AUDIENCE_CLOSE) story["allowed"] = closeFriends.associateWith { true }
-        val updates = mutableMapOf<String, Any>("stories/$me/$id" to story)
-        parts.forEachIndexed { index, part -> updates["storyMedia/$id/$index"] = part }
-        thumb?.let { updates["storyThumbs/$id"] = it }
-        db.updateChildren(updates).addOnCompleteListener { task ->
-            onDone(if (task.isSuccessful) null else R.string.story_share_failed)
+    // Gets the stories you may see from the server and saves them (with their people) on the phone
+    fun refresh(onDone: (Boolean) -> Unit = {}) {
+        Api.get("stories/feed.php") { result ->
+            val json = result.json
+            if (!result.ok || json == null) return@get onDone(false)
+            LocalDb.saveUsers(json.optJSONArray("people").objects())
+            LocalDb.replaceStories(json.optJSONArray("stories").objects())
+            Changes.notify(Changes.STORIES)
+            onDone(true)
         }
     }
 
-    // A frame from the start of the video, as a small JPEG
-    private fun videoThumbnail(context: Context, uri: Uri): String? = try {
+    /*
+      Copies the photo (made smaller) or video into the outbox folder, saves the story on the phone and queues
+      the upload. Close friends stories go to whoever is on your list on the server.
+      onDone gets null when it's queued, or the message to show when it couldn't be.
+     */
+    fun share(context: Context, me: String, uri: Uri, isVideo: Boolean, label: String, audience: String, onDone: (Int?) -> Unit) {
+        val app = context.applicationContext
+        val id = UUID.randomUUID().toString()
+        Thread {
+            val folder = Outbox.folder(app)
+            val media: File?
+            val thumb: File?
+            if (isVideo) {
+                val size = videoSize(app, uri)
+                if (size == null || size > MAX_VIDEO_BYTES) {
+                    mainThread.post { onDone(if (size == null) R.string.story_share_failed else R.string.story_video_too_big) }
+                    return@Thread
+                }
+                media = copy(app, uri, File(folder, "story_$id.mp4"))
+                thumb = videoThumbnail(app, uri, File(folder, "story_${id}_thumb.jpg"))
+            } else {
+                media = ImageUtils.compressToFile(app, uri, PHOTO_SIZE, square = false, File(folder, "story_$id.jpg"), quality = 80)
+                thumb = null
+            }
+            mainThread.post {
+                if (media == null) return@post onDone(R.string.story_share_failed)
+                val now = System.currentTimeMillis()
+                val type = if (isVideo) TYPE_VIDEO else TYPE_IMAGE
+                LocalDb.saveStory(
+                    JSONObject()
+                        .put("id", id).put("user_id", me).put("type", type).put("label", label).put("audience", audience)
+                        .put("media", media.absolutePath).put("thumb", (thumb ?: media).absolutePath)
+                        .put("created_at", now),
+                    pending = true
+                )
+                Changes.notify(Changes.STORIES)
+
+                val params = JSONObject().put("id", id).put("type", type).put("label", label)
+                    .put("audience", audience).put("created_at", now)
+                val files = mutableListOf("media" to media.absolutePath)
+                thumb?.let { files += "thumb" to it.absolutePath }
+                Outbox.add(Outbox.STORY_UPLOAD, "stories/upload.php", params, files, id)
+                onDone(null)
+            }
+        }.start()
+    }
+
+    private fun videoSize(context: Context, uri: Uri): Long? = try {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { it >= 0 }
+            ?: context.contentResolver.openInputStream(uri)?.use { input ->
+                var total = 0L
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                }
+                total
+            }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun copy(context: Context, uri: Uri, target: File): File? = try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(target).use { input.copyTo(it) }
+        }
+        target.takeIf { it.length() > 0 }
+    } catch (e: Exception) {
+        target.delete()
+        null
+    }
+
+    // A frame from the start of the video, saved as a small JPEG (the preview on Home)
+    private fun videoThumbnail(context: Context, uri: Uri, target: File): File? = try {
         val retriever = MediaMetadataRetriever()
         retriever.setDataSource(context, uri)
         val frame = retriever.getFrameAtTime(0)
@@ -146,82 +156,100 @@ object StoryStore {
             val scale = minOf(1f, THUMB_SIZE.toFloat() / maxOf(it.width, it.height))
             val small = Bitmap.createScaledBitmap(it, (it.width * scale).toInt().coerceAtLeast(1),
                 (it.height * scale).toInt().coerceAtLeast(1), true)
-            val out = ByteArrayOutputStream()
-            small.compress(Bitmap.CompressFormat.JPEG, 70, out)
-            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            FileOutputStream(target).use { out -> small.compress(Bitmap.CompressFormat.JPEG, 70, out) }
+            target
         }
     } catch (e: Exception) {
         null
     }
 
-    // Small preview for the Home card
-    fun loadThumb(storyId: String, onLoaded: (Bitmap?) -> Unit) =
-        loadBitmap("storyThumbs/$storyId", "storythumb:$storyId", THUMB_SIZE, onLoaded)
+    // Where a watched video is kept, so it plays again without the internet
+    private fun cachedVideo(context: Context, id: String): File =
+        File(File(context.cacheDir, "stories").apply { mkdirs() }, "$id.mp4")
 
-    // Full picture of a photo story
-    fun loadImage(story: Story, onLoaded: (Bitmap?) -> Unit) =
-        loadBitmap("storyMedia/${story.id}/0", "story:${story.id}", PHOTO_SIZE, onLoaded)
-
-    private fun loadBitmap(path: String, key: String, size: Int, onLoaded: (Bitmap?) -> Unit) {
-        ImageUtils.cached(key)?.let {
-            onLoaded(it)
-            return
-        }
-        db.child(path).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                ImageUtils.decodeAsync(key, snapshot.getValue(String::class.java), size, onLoaded)
-            }
-
-            override fun onCancelled(error: DatabaseError) = onLoaded(null)
-        })
-    }
-
-    // A video story: its pieces are joined, decoded and saved to a file (once), then played from there
+    // A video story's file: the one still uploading, one already downloaded, or downloaded now
     fun loadVideo(context: Context, story: Story, onLoaded: (File?) -> Unit) {
-        val file = File(File(context.cacheDir, "stories").apply { mkdirs() }, "${story.id}.mp4")
-        if (file.exists() && file.length() > 0) {
-            onLoaded(file)
-            return
-        }
-        db.child("storyMedia").child(story.id).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val parts = snapshot.children.sortedBy { it.key?.toIntOrNull() ?: 0 }
-                    .mapNotNull { it.getValue(String::class.java) }
-                Thread {
-                    val ok = try {
-                        file.writeBytes(Base64.decode(parts.joinToString(""), Base64.NO_WRAP))
-                        true
-                    } catch (e: Exception) {
-                        file.delete()
-                        false
+        val media = story.media
+        if (media != null && media.startsWith("/") && File(media).exists()) return onLoaded(File(media))
+        val file = cachedVideo(context, story.id)
+        if (file.exists() && file.length() > 0) return onLoaded(file)
+        val url = Api.mediaUrl(media) ?: return onLoaded(null)
+        Thread {
+            val part = File(file.path + ".part")
+            val ok = try {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = DOWNLOAD_TIMEOUT_MS
+                connection.readTimeout = DOWNLOAD_TIMEOUT_MS
+                try {
+                    if (connection.responseCode != 200) false
+                    else {
+                        connection.inputStream.use { input -> FileOutputStream(part).use { input.copyTo(it) } }
+                        part.renameTo(file)
                     }
-                    mainThread.post { onLoaded(if (ok && parts.isNotEmpty()) file else null) }
-                }.start()
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (e: Exception) {
+                false
             }
-
-            override fun onCancelled(error: DatabaseError) = onLoaded(null)
-        })
+            if (!ok) part.delete()
+            mainThread.post { onLoaded(if (ok) file else null) }
+        }.start()
     }
 
-    // Someone (not the owner) watched it
+    // Someone (not the owner) watched it. Not queued: if it doesn't reach the server, it's sent next time.
     fun markSeen(story: Story, me: String) {
-        if (story.uid == me) return
-        db.child("storyViews").child(story.uid).child(story.id).child(me).setValue(ServerValue.TIMESTAMP)
+        if (story.uid == me || story.pending) return
+        if (!story.seen) {
+            LocalDb.markStorySeen(story.id)
+            Changes.notify(Changes.STORIES)
+        }
+        Api.post("stories/view.php", JSONObject().put("story_id", story.id))
     }
 
-    // Like / Love / Haha from the Story viewer
-    fun react(story: Story, me: String, type: String) {
-        db.child("storyReactions").child(story.uid).child(story.id).child(me).setValue(type)
+    // Like / Love / Haha from the Story viewer (queued, so it works offline)
+    fun react(story: Story, type: String) {
+        Outbox.add(Outbox.STORY_REACT, "stories/react.php", JSONObject().put("story_id", story.id).put("type", type), entityId = story.id)
     }
 
-    // Removes a story with its media, preview, viewers and reactions
-    fun delete(story: Story) {
-        db.updateChildren(mapOf<String, Any?>(
-            "stories/${story.uid}/${story.id}" to null,
-            "storyMedia/${story.id}" to null,
-            "storyThumbs/${story.id}" to null,
-            "storyViews/${story.uid}/${story.id}" to null,
-            "storyReactions/${story.uid}/${story.id}" to null
-        ))
+    // Gone from the phone at once; the server deletes it with its photo / video (after the upload if it's still queued)
+    fun delete(context: Context, story: Story) {
+        LocalDb.deleteStory(story.id)
+        cachedVideo(context, story.id).delete()
+        Changes.notify(Changes.STORIES)
+        Outbox.add(Outbox.STORY_DELETE, "stories/delete.php", JSONObject().put("id", story.id), entityId = story.id)
+    }
+
+    // Your Close friends list (ids), or null without a connection
+    fun closeFriends(tag: Any?, onLoaded: (Set<String>?) -> Unit) {
+        Api.get("stories/close_friends.php", tag = tag) { result ->
+            onLoaded(if (result.ok) result.json?.optJSONArray("ids").strings().toSet() else null)
+        }
+    }
+
+    fun saveCloseFriends(ids: Set<String>, tag: Any?, onDone: (Boolean) -> Unit) {
+        Api.post("stories/close_friends.php", JSONObject().put("ids", JSONArray(ids.toList())), tag) { onDone(it.ok) }
+    }
+
+    // Runs on the sync thread when the server answered (reply = null: it refused)
+    fun onSynced(action: LocalDb.Action, reply: JSONObject?) {
+        if (action.type != Outbox.STORY_UPLOAD) return
+        val id = action.entityId ?: return
+        val stillHere = LocalDb.stories().any { it.id == id }
+        val story = reply?.optJSONObject("story")
+        when {
+            !stillHere -> Unit
+            story == null -> LocalDb.deleteStory(id)
+            else -> {
+                // Keep the video we already have (the outbox copy is deleted after this) so it plays offline
+                if (story.optString("type") == TYPE_VIDEO) {
+                    action.files.objects().firstOrNull { it.optString("field") == "media" }?.let {
+                        File(it.optString("path")).renameTo(cachedVideo(KinnectApp.instance, id))
+                    }
+                }
+                LocalDb.saveStory(story)
+            }
+        }
+        Changes.notify(Changes.STORIES)
     }
 }

@@ -23,11 +23,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.Query
-import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 04 · Home
@@ -42,7 +37,6 @@ class HomeActivity : AppCompatActivity() {
         private const val REFRESH_MS = 20_000L
     }
 
-    private val db = FirebaseDatabase.getInstance()
     private lateinit var me: String
     private lateinit var tracker: Friends.Tracker
 
@@ -54,15 +48,14 @@ class HomeActivity : AppCompatActivity() {
     private val hidden = mutableSetOf<String>()
     private lateinit var postAdapter: PostAdapter
 
-    // Active stories you can see, per person (filled from the "stories" node)
+    // Active stories you can see, per person (from SQLite, refreshed with the feed)
     private var storiesByUser = mapOf<String, List<Story>>()
-
-    private val listeners = mutableListOf<Pair<Query, ValueEventListener>>()
 
     private val handler = Handler(Looper.getMainLooper())
     private val periodicRefresh = object : Runnable {
         override fun run() {
             PostStore.refresh(tag = this@HomeActivity)
+            StoryStore.refresh()
             handler.postDelayed(this, REFRESH_MS)
         }
     }
@@ -129,6 +122,7 @@ class HomeActivity : AppCompatActivity() {
         tracker = Friends.Tracker(me) {
             showStories()
             PostStore.refresh(tag = this)
+            StoryStore.refresh()
         }
         tracker.start()
 
@@ -147,20 +141,9 @@ class HomeActivity : AppCompatActivity() {
             result.json?.optJSONObject("user")?.takeIf { result.ok }?.let { Account.updateMe(it) }
         }
 
-        // stories: everyone's, live; only active ones you're allowed to see are kept
-        listen(db.getReference("stories")) { snapshot ->
-            val active = mutableMapOf<String, List<Story>>()
-            for (user in snapshot.children) {
-                val uid = user.key ?: continue
-                val all = user.children.mapNotNull { Story.from(it, uid) }
-                // Your own stories older than 24 hours are deleted for good
-                if (uid == me) all.filter { !it.isActive }.forEach { StoryStore.delete(it) }
-                val visible = all.filter { it.isActive && it.visibleTo(me) }.sortedBy { it.createdAt }
-                if (visible.isNotEmpty()) active[uid] = visible
-            }
-            storiesByUser = active
-            showStories()
-        }
+        // Stories saved on the phone at once, then whenever they change (refresh, shared, deleted)
+        showStories()
+        Changes.listen(this, Changes.STORIES) { showStories() }
     }
 
     // Composer and stories (the first row of the feed)
@@ -216,28 +199,6 @@ class HomeActivity : AppCompatActivity() {
         handler.removeCallbacks(periodicRefresh)
     }
 
-    // Loads story owners not loaded yet (stories are still on the Realtime Database), then runs done()
-    private fun loadPeople(ids: Collection<String>, done: () -> Unit) {
-        val missing = ids.filter { it !in people }.distinct()
-        if (missing.isEmpty()) {
-            done()
-            return
-        }
-        var waiting = missing.size
-        for (id in missing) {
-            Session.usersRef().child(id).addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    if (snapshot.exists()) Person.from(snapshot)?.let { people[id] = it }
-                    if (--waiting == 0) done()
-                }
-
-                override fun onCancelled(error: DatabaseError) {
-                    if (--waiting == 0) done()
-                }
-            })
-        }
-    }
-
     // "..." on your own post: delete it (and its photos, reactions and comments). On someone else's: hide it.
     private fun showPostOptions(post: Post) {
         if (post.authorUid != me) {
@@ -291,18 +252,18 @@ class HomeActivity : AppCompatActivity() {
 
     // Story cards after "Create story": yours first, then friends with the newest story first
     private fun showStories() {
+        storiesByUser = StoryStore.stories().filter { it.isActive }.groupBy { it.uid }
         val owners = storiesByUser.keys
             .filter { it == me || it in tracker.friends }
             .sortedWith(compareByDescending<String> { it == me }.thenByDescending { storiesByUser[it]?.last()?.createdAt ?: 0L })
 
-        loadPeople(owners) {
-            val row = top.findViewById<LinearLayout>(R.id.ll_stories)
-            // Keep "Create story" (the first child), rebuild the cards
-            while (row.childCount > 1) row.removeViewAt(1)
-            for (uid in owners) {
-                val newest = storiesByUser[uid]?.lastOrNull() ?: continue
-                row.addView(storyCard(uid, newest, row))
-            }
+        people.putAll(LocalDb.users(owners))
+        val row = top.findViewById<LinearLayout>(R.id.ll_stories)
+        // Keep "Create story" (the first child), rebuild the cards
+        while (row.childCount > 1) row.removeViewAt(1)
+        for (uid in owners) {
+            val newest = storiesByUser[uid]?.lastOrNull() ?: continue
+            row.addView(storyCard(uid, newest, row))
         }
     }
 
@@ -318,7 +279,7 @@ class HomeActivity : AppCompatActivity() {
             ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(uid)))
         Media.showAvatar(card.findViewById(R.id.iv_story_card_avatar), person?.photo)
         val ivPhoto = card.findViewById<ImageView>(R.id.iv_story_card_photo)
-        StoryStore.loadThumb(newest.id) { bitmap -> ivPhoto.setImageBitmap(bitmap) }
+        Media.load(ivPhoto, newest.thumb ?: newest.media)
         card.contentDescription = name
 
         // Your card opens Your story; a friend's opens the Story viewer
@@ -334,21 +295,10 @@ class HomeActivity : AppCompatActivity() {
         return card
     }
 
-    // Adds a live listener and remembers it so it can be removed later
-    private fun listen(query: Query, onChange: (DataSnapshot) -> Unit) {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) = onChange(snapshot)
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        query.addValueEventListener(listener)
-        listeners.add(query to listener)
-    }
-
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(periodicRefresh)
         Api.cancel(this)
-        for ((query, listener) in listeners) query.removeEventListener(listener)
         if (::tracker.isInitialized) tracker.stop()
     }
 }

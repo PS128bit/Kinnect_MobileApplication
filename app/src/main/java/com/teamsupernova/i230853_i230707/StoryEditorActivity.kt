@@ -19,16 +19,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 10 · Story editor
   The photo / video from the Camera, an optional text label ("Aa"), then share to Your story (all friends)
-  or Close friends. Long-press Close friends to change who is on the list.
+  or Close friends. Long-press Close friends to change who is on the list (kept on the server).
+  Sharing works offline too: the story is saved on the phone and uploaded when there is a connection.
  */
 class StoryEditorActivity : AppCompatActivity() {
 
@@ -36,6 +32,7 @@ class StoryEditorActivity : AppCompatActivity() {
         const val EXTRA_URI = "extra_uri"
         const val EXTRA_IS_VIDEO = "extra_is_video"
         private const val MAX_LABEL = 40
+        private const val CACHE_CLOSE_FRIENDS = "close_friends"
     }
 
     private lateinit var me: String
@@ -57,13 +54,13 @@ class StoryEditorActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
+        val myId = Account.userId
         val uri = intent.getStringExtra(EXTRA_URI)
-        if (user == null || uri == null) {
+        if (myId == null || uri == null) {
             finish()
             return
         }
-        me = user.uid
+        me = myId
         media = Uri.parse(uri)
         isVideo = intent.getBooleanExtra(EXTRA_IS_VIDEO, false)
 
@@ -96,23 +93,18 @@ class StoryEditorActivity : AppCompatActivity() {
             true
         }
 
-        // Your initials on the "Your story" button, and your close friends list
-        Session.usersRef().child(me).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val avatar = findViewById<TextView>(R.id.tv_editor_avatar)
-                avatar.text = Session.initialsOf(Session.displayName(snapshot))
-                avatar.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this@StoryEditorActivity, Session.avatarColor(me)))
-            }
+        // Your initials on the "Your story" button
+        val avatar = findViewById<TextView>(R.id.tv_editor_avatar)
+        avatar.text = Session.initialsOf(LocalDb.user(me)?.name ?: "")
+        avatar.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(me)))
 
-            override fun onCancelled(error: DatabaseError) {}
-        })
-        StoryStore.closeFriendsRef(me).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                closeFriends = snapshot.children.mapNotNull { it.key }.toSet()
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        // Your close friends list: the last one saved on the phone, then the server's
+        closeFriends = LocalDb.cache(CACHE_CLOSE_FRIENDS)?.split(",")?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        StoryStore.closeFriends(this) { ids ->
+            if (ids == null) return@closeFriends
+            closeFriends = ids
+            LocalDb.putCache(CACHE_CLOSE_FRIENDS, ids.joinToString(","))
+        }
     }
 
     // Photo: shown filling the box. Video: plays on a loop.
@@ -153,36 +145,14 @@ class StoryEditorActivity : AppCompatActivity() {
 
     // Tick the friends who should see your Close friends stories
     private fun pickCloseFriends(then: () -> Unit) {
-        FirebaseDatabase.getInstance().getReference("friends").child(me)
-            .addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    val ids = snapshot.children.mapNotNull { it.key }
-                    if (ids.isEmpty()) {
-                        Toast.makeText(this@StoryEditorActivity, R.string.editor_no_friends, Toast.LENGTH_SHORT).show()
-                        return
-                    }
-                    loadNames(ids) { names -> showCloseFriendsDialog(ids, names, then) }
-                }
-
-                override fun onCancelled(error: DatabaseError) {}
-            })
-    }
-
-    private fun loadNames(ids: List<String>, done: (List<String>) -> Unit) {
-        val names = MutableList(ids.size) { "" }
-        var waiting = ids.size
-        ids.forEachIndexed { index, id ->
-            Session.usersRef().child(id).addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    names[index] = Session.displayName(snapshot)
-                    if (--waiting == 0) done(names)
-                }
-
-                override fun onCancelled(error: DatabaseError) {
-                    if (--waiting == 0) done(names)
-                }
-            })
+        val ids = LocalDb.relations().filter { it.state == "friends" }.map { it.userId }
+        if (ids.isEmpty()) {
+            Toast.makeText(this, R.string.editor_no_friends, Toast.LENGTH_SHORT).show()
+            return
         }
+        val people = LocalDb.users(ids)
+        val sorted = ids.sortedBy { people[it]?.name?.lowercase() ?: "" }
+        showCloseFriendsDialog(sorted, sorted.map { people[it]?.name ?: "" }, then)
     }
 
     private fun showCloseFriendsDialog(ids: List<String>, names: List<String>, then: () -> Unit) {
@@ -191,21 +161,28 @@ class StoryEditorActivity : AppCompatActivity() {
             .setTitle(R.string.editor_close_friends_title)
             .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked -> checked[which] = isChecked }
             .setPositiveButton(R.string.editor_done) { _, _ ->
-                closeFriends = ids.filterIndexed { i, _ -> checked[i] }.toSet()
-                StoryStore.closeFriendsRef(me).setValue(closeFriends.associateWith { true })
-                if (closeFriends.isNotEmpty()) then()
+                val chosen = ids.filterIndexed { i, _ -> checked[i] }.toSet()
+                StoryStore.saveCloseFriends(chosen, this) { ok ->
+                    if (!ok) {
+                        Toast.makeText(this, R.string.editor_close_friends_failed, Toast.LENGTH_SHORT).show()
+                        return@saveCloseFriends
+                    }
+                    closeFriends = chosen
+                    LocalDb.putCache(CACHE_CLOSE_FRIENDS, chosen.joinToString(","))
+                    if (chosen.isNotEmpty()) then()
+                }
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
-    // Uploads the story, then shows it in Your story
+    // Saves the story (uploaded by the sync queue), then shows it in Your story
     private fun share(audience: String) {
         if (sharing) return
         sharing = true
         findViewById<View>(R.id.ll_editor_share_bar).alpha = 0.5f
         Toast.makeText(this, R.string.story_sharing, Toast.LENGTH_SHORT).show()
-        StoryStore.share(this, me, media, isVideo, label, audience, closeFriends) { error ->
+        StoryStore.share(this, me, media, isVideo, label, audience) { error ->
             if (error == null) {
                 val intent = Intent(this, YourStoryActivity::class.java)
                 intent.putExtra(YourStoryActivity.EXTRA_SHOW_NEWEST, true)
@@ -217,5 +194,10 @@ class StoryEditorActivity : AppCompatActivity() {
                 Toast.makeText(this, error, Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        Api.cancel(this)
     }
 }

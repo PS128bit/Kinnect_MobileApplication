@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.widget.TextView
@@ -16,37 +18,34 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.DatabaseReference
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 12 · Your story
   Your stories from the last 24 hours with who saw each one and the hearts from their reactions.
   Opened after sharing from the Story editor, or from your card on Home.
+  Stories come from the phone (a story still uploading shows too); viewers and hearts are refreshed every few seconds.
  */
 class YourStoryActivity : AppCompatActivity() {
 
     companion object {
         // true = start at the story you just shared
         const val EXTRA_SHOW_NEWEST = "extra_show_newest"
+        private const val REFRESH_MS = 10_000L
     }
 
     private lateinit var me: String
     private lateinit var player: StoryPlayer
     private var started = false
 
-    private var storiesListener: ValueEventListener? = null
-    // Viewers + reactions of the story on screen (they change with it)
-    private var viewsRef: DatabaseReference? = null
-    private var viewsListener: ValueEventListener? = null
-    private var reactionsRef: DatabaseReference? = null
-    private var reactionsListener: ValueEventListener? = null
+    // Viewers of the story on screen, newest first
     private var viewers = listOf<String>()
-    private val names = mutableMapOf<String, String>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val refresher = object : Runnable {
+        override fun run() {
+            StoryStore.refresh()
+            handler.postDelayed(this, REFRESH_MS)
+        }
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,12 +59,10 @@ class YourStoryActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
-        if (user == null) {
+        me = Account.userId ?: run {
             finish()
             return
         }
-        me = user.uid
 
         // X: close. Camera and editor already closed themselves, so this returns to where the story was started.
         findViewById<View>(R.id.iv_your_story_close).setOnClickListener { finish() }
@@ -97,48 +94,37 @@ class YourStoryActivity : AppCompatActivity() {
         findViewById<View>(R.id.ll_story_more).setOnClickListener { confirmDelete() }
 
         showMe()
-        listenToStories()
+        showStories()
+        Changes.listen(this, Changes.STORIES) { showStories() }
     }
 
     private fun showMe() {
         val tvAvatar = findViewById<TextView>(R.id.tv_your_story_avatar)
         tvAvatar.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(me)))
-        Session.usersRef().child(me).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                tvAvatar.text = Session.initialsOf(Session.displayName(snapshot))
-                ImageUtils.showPhoto(findViewById(R.id.iv_your_story_avatar), snapshot.child("photo").getValue(String::class.java))
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        val person = LocalDb.user(me) ?: return
+        tvAvatar.text = Session.initialsOf(person.name)
+        Media.showAvatar(findViewById(R.id.iv_your_story_avatar), person.photo)
     }
 
-    // Your active stories, live (a deleted story disappears straight away)
-    private fun listenToStories() {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val stories = snapshot.children.mapNotNull { Story.from(it, me) }
-                    .filter { it.isActive }
-                    .sortedBy { it.createdAt }
-                if (stories.isEmpty()) {
-                    finish()
-                    return
-                }
-                // Only restart the player when the list itself changed
-                if (stories.map { it.id } == player.stories.map { it.id }) return
-                val start = when {
-                    !started && intent.getBooleanExtra(EXTRA_SHOW_NEWEST, false) -> stories.size - 1
-                    !started -> 0
-                    else -> player.index.coerceAtMost(stories.size - 1)
-                }
-                started = true
-                player.play(stories, start)
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
+    // Your active stories (a deleted one disappears straight away)
+    private fun showStories() {
+        val stories = StoryStore.stories().filter { it.uid == me && it.isActive }
+        if (stories.isEmpty()) {
+            finish()
+            return
         }
-        StoryStore.ref(me).addValueEventListener(listener)
-        storiesListener = listener
+        // Same stories: only the viewers / hearts of the one on screen may have changed
+        if (stories.map { it.id } == player.stories.map { it.id }) {
+            stories.getOrNull(player.index)?.let { showSeenBy(it) }
+            return
+        }
+        val start = when {
+            !started && intent.getBooleanExtra(EXTRA_SHOW_NEWEST, false) -> stories.size - 1
+            !started -> 0
+            else -> player.index.coerceAtMost(stories.size - 1)
+        }
+        started = true
+        player.play(stories, start)
     }
 
     // "2h · Close friends", the label, and this story's viewers and hearts
@@ -149,48 +135,16 @@ class YourStoryActivity : AppCompatActivity() {
         val sticker = findViewById<TextView>(R.id.tv_your_story_sticker)
         sticker.text = story.label
         sticker.visibility = if (story.label.isEmpty()) View.GONE else View.VISIBLE
-        listenToViewers(story)
+        // The player keeps the list it started with; the phone may have newer viewers
+        showSeenBy(StoryStore.stories().firstOrNull { it.id == story.id } ?: story)
     }
 
-    private fun listenToViewers(story: Story) {
-        stopViewerListeners()
-        val db = FirebaseDatabase.getInstance().reference
-
+    private fun showSeenBy(story: Story) {
         // Seen by: count, and up to three circles of the latest viewers
-        val views = db.child("storyViews").child(me).child(story.id)
-        val onViews = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                viewers = snapshot.children.sortedByDescending { it.getValue(Long::class.java) ?: 0L }.mapNotNull { it.key }
-                findViewById<TextView>(R.id.tv_seen_by).text =
-                    resources.getQuantityString(R.plurals.your_story_seen_count, viewers.size, viewers.size)
-                showViewerCircles()
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        views.addValueEventListener(onViews)
-        viewsRef = views
-        viewsListener = onViews
-
-        // One heart per reaction, up to five, filled in from the bottom (newest)
-        val reactions = db.child("storyReactions").child(me).child(story.id)
-        val onReactions = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val count = snapshot.childrenCount.toInt().coerceAtMost(5)
-                val hearts = intArrayOf(R.id.iv_heart_1, R.id.iv_heart_2, R.id.iv_heart_3, R.id.iv_heart_4, R.id.iv_heart_5)
-                for ((i, id) in hearts.withIndex()) {
-                    findViewById<View>(id).visibility = if (i >= 5 - count) View.VISIBLE else View.GONE
-                }
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        reactions.addValueEventListener(onReactions)
-        reactionsRef = reactions
-        reactionsListener = onReactions
-    }
-
-    private fun showViewerCircles() {
+        viewers = story.viewers
+        findViewById<TextView>(R.id.tv_seen_by).text =
+            resources.getQuantityString(R.plurals.your_story_seen_count, viewers.size, viewers.size)
+        val people = LocalDb.users(viewers)
         val circles = listOf<TextView>(findViewById(R.id.tv_seen_1), findViewById(R.id.tv_seen_2), findViewById(R.id.tv_seen_3))
         for ((i, circle) in circles.withIndex()) {
             val uid = viewers.getOrNull(i)
@@ -200,21 +154,15 @@ class YourStoryActivity : AppCompatActivity() {
             }
             circle.visibility = View.VISIBLE
             circle.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(uid)))
-            loadName(uid) { name -> circle.text = Session.initialsOf(name) }
+            circle.text = Session.initialsOf(people[uid]?.name ?: "")
         }
-    }
 
-    private fun loadName(uid: String, done: (String) -> Unit) {
-        names[uid]?.let { return done(it) }
-        Session.usersRef().child(uid).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val name = Session.displayName(snapshot)
-                names[uid] = name
-                done(name)
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        // One heart per reaction, up to five, filled in from the bottom (newest)
+        val count = story.reactionCount.coerceAtMost(5)
+        val hearts = intArrayOf(R.id.iv_heart_1, R.id.iv_heart_2, R.id.iv_heart_3, R.id.iv_heart_4, R.id.iv_heart_5)
+        for ((i, id) in hearts.withIndex()) {
+            findViewById<View>(id).visibility = if (i >= 5 - count) View.VISIBLE else View.GONE
+        }
     }
 
     // "Seen by": everyone who watched this story
@@ -224,7 +172,8 @@ class YourStoryActivity : AppCompatActivity() {
             return
         }
         player.pause()
-        val list = viewers.map { names[it] ?: "" }
+        val people = LocalDb.users(viewers)
+        val list = viewers.map { people[it]?.name ?: "" }
         AlertDialog.Builder(this)
             .setTitle(R.string.your_story_viewers_title)
             .setItems(list.toTypedArray(), null)
@@ -238,32 +187,29 @@ class YourStoryActivity : AppCompatActivity() {
         player.pause()
         AlertDialog.Builder(this)
             .setTitle(R.string.your_story_delete_title)
-            .setPositiveButton(R.string.delete) { _, _ -> StoryStore.delete(story) }
+            .setPositiveButton(R.string.delete) { _, _ -> StoryStore.delete(this, story) }
             .setNegativeButton(R.string.cancel, null)
             .setOnDismissListener { player.resume() }
             .show()
     }
 
-    private fun stopViewerListeners() {
-        viewsListener?.let { viewsRef?.removeEventListener(it) }
-        reactionsListener?.let { reactionsRef?.removeEventListener(it) }
-    }
-
     override fun onPause() {
         super.onPause()
+        handler.removeCallbacks(refresher)
         if (::player.isInitialized) player.pause()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::player.isInitialized) player.resume()
+        if (!::player.isInitialized) return
+        player.resume()
+        handler.removeCallbacks(refresher)
+        handler.post(refresher)
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        if (!::me.isInitialized) return
-        storiesListener?.let { StoryStore.ref(me).removeEventListener(it) }
-        stopViewerListeners()
-        player.release()
+        handler.removeCallbacks(refresher)
+        if (::player.isInitialized) player.release()
     }
 }

@@ -18,16 +18,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.ValueEventListener
 
 /*
   SCREEN 11 · Story viewer
   A friend's stories from the last 24 hours, one after another with progress bars.
   Tap the right side for the next story, the left side for the previous one; a message goes to your chat with them.
-  Opened from a story card on Home.
+  Opened from a story card on Home. Stories come from the phone's copy (so seen ones play offline).
  */
 class StoryViewerActivity : AppCompatActivity() {
 
@@ -60,13 +56,13 @@ class StoryViewerActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
+        val myId = Account.userId
         val uid = intent.getStringExtra(EXTRA_UID)
-        if (user == null || uid == null) {
+        if (myId == null || uid == null) {
             finish()
             return
         }
-        me = user.uid
+        me = myId
         owner = uid
 
         // Close (X) returns to Home
@@ -115,35 +111,23 @@ class StoryViewerActivity : AppCompatActivity() {
     private fun showOwner() {
         val tvAvatar = findViewById<TextView>(R.id.tv_story_avatar)
         tvAvatar.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(owner)))
-        Session.usersRef().child(owner).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val name = Session.displayName(snapshot)
-                findViewById<TextView>(R.id.tv_story_name).text = name
-                tvAvatar.text = Session.initialsOf(name)
-                ImageUtils.showPhoto(findViewById(R.id.iv_story_avatar), snapshot.child("photo").getValue(String::class.java))
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        val person = LocalDb.user(owner) ?: return
+        findViewById<TextView>(R.id.tv_story_name).text = person.name
+        tvAvatar.text = Session.initialsOf(person.name)
+        Media.showAvatar(findViewById(R.id.iv_story_avatar), person.photo)
     }
 
-    // Their stories from the last 24 hours that you're allowed to see, oldest first
+    // Their stories from the last 24 hours (the server only sends the ones you're allowed to see), oldest first
     private fun loadStories() {
-        StoryStore.ref(owner).addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val stories = snapshot.children.mapNotNull { Story.from(it, owner) }
-                    .filter { it.isActive && it.visibleTo(me) }
-                    .sortedBy { it.createdAt }
-                if (stories.isEmpty()) {
-                    Toast.makeText(this@StoryViewerActivity, R.string.story_gone, Toast.LENGTH_SHORT).show()
-                    finish()
-                } else {
-                    player.play(stories, 0)
-                }
-            }
-
-            override fun onCancelled(error: DatabaseError) = finish()
-        })
+        val stories = StoryStore.stories().filter { it.uid == owner && it.isActive }
+        if (stories.isEmpty()) {
+            Toast.makeText(this, R.string.story_gone, Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+        // Start at the first one you haven't seen yet
+        val start = stories.indexOfFirst { !it.seen }.takeIf { it >= 0 } ?: 0
+        player.play(stories, start)
     }
 
     // Time and label of the story now showing; it counts as seen
@@ -159,7 +143,7 @@ class StoryViewerActivity : AppCompatActivity() {
     // Saves the reaction; the face pops so you can see it was sent
     private fun react(button: View, type: String) {
         val story = player.current ?: return
-        StoryStore.react(story, me, type)
+        StoryStore.react(story, type)
         button.animate().scaleX(1.4f).scaleY(1.4f).setDuration(120).withEndAction {
             button.animate().scaleX(1f).scaleY(1f).setDuration(120)
         }

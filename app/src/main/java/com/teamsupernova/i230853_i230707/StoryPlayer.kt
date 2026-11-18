@@ -98,12 +98,9 @@ class StoryPlayer(
             video.stopPlayback()
             video.visibility = View.GONE
             photo.visibility = View.VISIBLE
-            photo.setImageDrawable(null)
-            StoryStore.loadImage(story) { bitmap ->
-                if (myToken != token) return@loadImage
-                photo.setImageBitmap(bitmap)
-                startTimer(PHOTO_TIME)
-            }
+            // From the server (Glide keeps a copy for offline), or the phone's file while it's still uploading
+            Media.load(photo, story.media)
+            startTimer(PHOTO_TIME)
         }
     }
 
