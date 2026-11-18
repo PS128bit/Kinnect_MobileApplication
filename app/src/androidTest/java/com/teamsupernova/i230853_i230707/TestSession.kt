@@ -2,8 +2,12 @@ package com.teamsupernova.i230853_i230707
 
 import android.Manifest
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.view.View
+import androidx.test.espresso.Espresso
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,13 +27,33 @@ object TestSession {
     const val TEST_PASSWORD = "12345678"
     const val TIMEOUT = 20_000L
 
-    // Home asks for the notification permission on Android 13+; grant it up front so no dialog covers the screen
-    fun allowNotifications() {
+    /*
+      Gradle reinstalls the app for every test run, which resets its permissions. So before each test:
+      - Android 13+: allow notifications (otherwise Home's permission dialog covers the screen)
+      - Xiaomi / MIUI: allow "Display pop-up windows while running in background" (MIUI's own permission 10021) and
+        "Display over other apps"; without them MIUI won't let the test open the app's screens and the test hangs
+      - wake the screen and dismiss the lock screen (works when the phone has no PIN / pattern)
+      The shell commands run with the test's adb rights; on phones that don't know a command, it just does nothing.
+     */
+    fun prepareDevice() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.packageName
         if (Build.VERSION.SDK_INT >= 33) {
-            val instrumentation = InstrumentationRegistry.getInstrumentation()
-            instrumentation.uiAutomation.grantRuntimePermission(
-                instrumentation.targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS
-            )
+            instrumentation.uiAutomation.grantRuntimePermission(app, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        shell("appops set $app 10021 allow")
+        shell("appops set $app SYSTEM_ALERT_WINDOW allow")
+        shell("input keyevent KEYCODE_WAKEUP")
+        shell("wm dismiss-keyguard")
+    }
+
+    // Runs an adb shell command and waits for it to finish
+    private fun shell(command: String) {
+        try {
+            val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+            ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+        } catch (e: Exception) {
+            // Not available on this phone: carry on
         }
     }
 
@@ -75,15 +99,47 @@ object TestSession {
         }
     }
 
-    // Waits until the given screen is the one in front (resumed)
+    // The screens in front right now (resumed)
+    fun screensInFront(): List<String> {
+        var names = emptyList<String>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            names = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).map { it.javaClass.simpleName }
+        }
+        return names
+    }
+
+    // Waits until the given screen is the one in front (resumed); the error says which screen was there instead
     fun waitForScreen(screen: Class<*>, timeout: Long = TIMEOUT) {
-        waitUntil(timeout) {
-            var inFront = false
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                inFront = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).any { it.javaClass == screen }
+        try {
+            waitUntil(timeout) { screen.simpleName in screensInFront() }
+        } catch (e: AssertionError) {
+            throw AssertionError("${screen.simpleName} didn't open within ${timeout / 1000} s; in front: ${screensInFront()}")
+        }
+    }
+
+    /*
+      Taps a view that opens another screen and waits for it. Phones like Xiaomi sometimes drop a tap made while the
+      previous screen is still animating in, so it taps again (up to 3 times) before giving up.
+     */
+    fun tapAndWaitForScreen(viewId: Int, screen: Class<*>) {
+        repeat(3) { attempt ->
+            onView(withId(viewId)).perform(click())
+            try {
+                waitForScreen(screen, timeout = 7_000L)
+                return
+            } catch (e: AssertionError) {
+                if (attempt == 2) throw e
             }
-            inFront
+        }
+    }
+
+    // Closes the keyboard if it's open. Some phones (MIUI) refuse Espresso's closeSoftKeyboard, so a failure is ignored:
+    // replaceText types without the keyboard anyway.
+    fun hideKeyboard() {
+        try {
+            Espresso.closeSoftKeyboard()
+        } catch (e: Throwable) {
+            // Keyboard wasn't open or the phone wouldn't let Espresso close it
         }
     }
 }

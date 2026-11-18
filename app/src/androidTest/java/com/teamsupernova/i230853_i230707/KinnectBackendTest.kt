@@ -3,7 +3,6 @@ package com.teamsupernova.i230853_i230707
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.matcher.ViewMatchers.withId
@@ -13,7 +12,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 
 /*
@@ -26,9 +27,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class KinnectBackendTest {
 
+    // A test that gets stuck (e.g. the phone blocks the screen from opening) fails after 90 s with a stack trace
+    // showing where, instead of running forever
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(90)
+
     @Before
     fun setUp() {
-        TestSession.allowNotifications()
+        TestSession.prepareDevice()
     }
 
     // ---------- Test 1: Log in → token saved → Home ----------
@@ -37,8 +43,9 @@ class KinnectBackendTest {
         TestSession.signOutLocally()
         ActivityScenario.launch(LoginActivity::class.java)
 
-        onView(withId(R.id.et_email)).perform(replaceText(TestSession.TEST_EMAIL), closeSoftKeyboard())
-        onView(withId(R.id.et_password)).perform(replaceText(TestSession.TEST_PASSWORD), closeSoftKeyboard())
+        onView(withId(R.id.et_email)).perform(replaceText(TestSession.TEST_EMAIL))
+        onView(withId(R.id.et_password)).perform(replaceText(TestSession.TEST_PASSWORD))
+        TestSession.hideKeyboard()
         onView(withId(R.id.btn_log_in)).perform(click())
 
         // auth/login.php answers with a token, kept in EncryptedSharedPreferences…
@@ -55,7 +62,8 @@ class KinnectBackendTest {
         val text = "Espresso test post ${System.currentTimeMillis()}"
 
         ActivityScenario.launch(CreatePostActivity::class.java)
-        onView(withId(R.id.et_create_text)).perform(replaceText(text), closeSoftKeyboard())
+        onView(withId(R.id.et_create_text)).perform(replaceText(text))
+        TestSession.hideKeyboard()
         onView(withId(R.id.tv_create_post_button)).perform(click())
 
         // Saved in SQLite at once (shows in the feed even offline)…
@@ -67,7 +75,8 @@ class KinnectBackendTest {
             postId = feed.firstOrNull { it.optString("text") == text && it.optString("author_id") == me }?.optString("id")
             postId != null
         }
-        assertTrue("The queue should be empty after syncing", Outbox.pendingCount == 0)
+        // The server's answer reaches the phone a moment later: the post is then no longer "pending" in SQLite
+        TestSession.waitUntil { PostStore.feed().any { it.id == postId && !it.pending } }
 
         // Clean up: delete the test post on the server
         Api.postSync("posts/delete.php", JSONObject().put("id", postId))
