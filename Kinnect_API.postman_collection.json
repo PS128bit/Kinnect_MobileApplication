@@ -24,11 +24,23 @@
     {
       "key": "post_id",
       "value": "7f1c2a3b-4d5e-4f60-8a71-b2c3d4e5f601"
+    },
+    {
+      "key": "comment_id",
+      "value": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e01"
+    },
+    {
+      "key": "story_id",
+      "value": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a01"
+    },
+    {
+      "key": "message_id",
+      "value": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c01"
     }
   ],
   "item": [
     {
-      "name": "0 \u00b7 Server",
+      "name": "0 · Server",
       "item": [
         {
           "name": "Health check",
@@ -61,7 +73,7 @@
       ]
     },
     {
-      "name": "1 \u00b7 Auth",
+      "name": "1 · Auth",
       "item": [
         {
           "name": "Sign up",
@@ -243,7 +255,7 @@
       ]
     },
     {
-      "name": "2 \u00b7 Profiles",
+      "name": "2 · Profiles",
       "item": [
         {
           "name": "Update profile (first-time setup)",
@@ -432,7 +444,7 @@
       ]
     },
     {
-      "name": "3 \u00b7 Friends & notifications",
+      "name": "3 · Friends & notifications",
       "item": [
         {
           "name": "Send friend request",
@@ -827,7 +839,7 @@
       ]
     },
     {
-      "name": "4 \u00b7 Posts",
+      "name": "4 · Posts",
       "item": [
         {
           "name": "Create post (multipart)",
@@ -961,6 +973,1273 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{post_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5 · Reactions",
+      "item": [
+        {
+          "name": "Get one post (+ most relevant comment)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}posts/get.php?id={{post_id}}",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "posts",
+                "get.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{post_id}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "React to a post",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}posts/react.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "posts",
+                "react.php"
+              ]
+            },
+            "description": "type: like | love | haha | wow | sad | angry. Send \"\" to remove your reaction.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"post_id\": \"{{post_id}}\",\n  \"type\": \"love\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Remove your reaction",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}posts/react.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "posts",
+                "react.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"post_id\": \"{{post_id}}\",\n  \"type\": \"\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6 · Comments",
+      "item": [
+        {
+          "name": "Comments of a post",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}comments/list.php?post_id={{post_id}}",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "comments",
+                "list.php"
+              ],
+              "query": [
+                {
+                  "key": "post_id",
+                  "value": "{{post_id}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add a comment (multipart, photo optional)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}comments/add.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "comments",
+                "add.php"
+              ]
+            },
+            "description": "reply_to = id of the comment you answer (empty for a new comment). Same id twice = no duplicate.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "id",
+                  "value": "{{comment_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "post_id",
+                  "value": "{{post_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "text",
+                  "value": "Nice one!",
+                  "type": "text"
+                },
+                {
+                  "key": "reply_to",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "action_id",
+                  "value": "{{$guid}}",
+                  "type": "text"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Like a comment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}comments/like.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "comments",
+                "like.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"comment_id\": \"{{comment_id}}\",\n  \"like\": true,\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete a comment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}comments/delete.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "comments",
+                "delete.php"
+              ]
+            },
+            "description": "Your own comment, or any comment on your post. Its replies go too.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{comment_id}}\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7 · Stories",
+      "item": [
+        {
+          "name": "Stories feed (last 24 hours)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}stories/feed.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "stories",
+                "feed.php"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Share a story (multipart)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}stories/upload.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "stories",
+                "upload.php"
+              ]
+            },
+            "description": "type: image | video. audience: your | close. thumb = small JPEG for videos.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "id",
+                  "value": "{{story_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "type",
+                  "value": "image",
+                  "type": "text"
+                },
+                {
+                  "key": "label",
+                  "value": "Hello",
+                  "type": "text"
+                },
+                {
+                  "key": "audience",
+                  "value": "your",
+                  "type": "text"
+                },
+                {
+                  "key": "action_id",
+                  "value": "{{$guid}}",
+                  "type": "text"
+                },
+                {
+                  "key": "media",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "thumb",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mark a story as seen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}stories/view.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "stories",
+                "view.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"story_id\": \"{{story_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "React to a story",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}stories/react.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "stories",
+                "react.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"story_id\": \"{{story_id}}\",\n  \"type\": \"love\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Close friends list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}stories/close_friends.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "stories",
+                "close_friends.php"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Replace close friends list",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}stories/close_friends.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "stories",
+                "close_friends.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ids\": [\n    \"{{other_id}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete a story",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}stories/delete.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "stories",
+                "delete.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{story_id}}\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8 · Chats & presence",
+      "item": [
+        {
+          "name": "Your chats",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/list.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "list.php"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Messages with someone",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/messages.php?with={{other_id}}&since=0",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "messages.php"
+              ],
+              "query": [
+                {
+                  "key": "with",
+                  "value": "{{other_id}}"
+                },
+                {
+                  "key": "since",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "since = server_time from the last answer: only new / changed messages come back."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Send a text message",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/send.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "send.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{message_id}}\",\n  \"to\": \"{{other_id}}\",\n  \"type\": \"text\",\n  \"text\": \"Hey!\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Send a photo / video / file (multipart)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/send.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "send.php"
+              ]
+            },
+            "description": "type: image | video | file. thumb = preview frame for videos.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "id",
+                  "value": "{{$guid}}",
+                  "type": "text"
+                },
+                {
+                  "key": "to",
+                  "value": "{{other_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "type",
+                  "value": "file",
+                  "type": "text"
+                },
+                {
+                  "key": "media_name",
+                  "value": "notes.pdf",
+                  "type": "text"
+                },
+                {
+                  "key": "action_id",
+                  "value": "{{$guid}}",
+                  "type": "text"
+                },
+                {
+                  "key": "media",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "thumb",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Share a post in chat",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/send.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "send.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{$guid}}\",\n  \"to\": \"{{other_id}}\",\n  \"type\": \"post\",\n  \"post_id\": \"{{post_id}}\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Screenshot note",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/send.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "send.php"
+              ]
+            },
+            "description": "The other person gets a 'took a screenshot' push notification.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{$guid}}\",\n  \"to\": \"{{other_id}}\",\n  \"type\": \"system\",\n  \"text\": \"screenshot\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit a message (5 minutes)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/edit.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "edit.php"
+              ]
+            },
+            "description": "at = when you edited it (ms). Refused with too_late after 5 minutes.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{message_id}}\",\n  \"text\": \"Hey there!\",\n  \"at\": \"{{$timestamp}}000\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Heart a message",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/heart.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "heart.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{message_id}}\",\n  \"heart\": true,\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete a message (5 minutes)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/delete.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "delete.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"{{message_id}}\",\n  \"at\": \"{{$timestamp}}000\",\n  \"action_id\": \"{{$guid}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mark chat as read",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}chats/read.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "chats",
+                "read.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"with\": \"{{other_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Presence: online",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}users/presence.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "users",
+                "presence.php"
+              ]
+            },
+            "description": "The app sends this every 25 seconds while it's on screen.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"online\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "9 · Push notifications",
+      "item": [
+        {
+          "name": "Save this phone's FCM token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Auth-Token",
+                "value": "{{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base}}users/fcm_token.php",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "users",
+                "fcm_token.php"
+              ]
+            },
+            "description": "The server sends pushes (messages, screenshots, friend requests) to these tokens with FCM HTTP v1.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"paste-an-fcm-token-here\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

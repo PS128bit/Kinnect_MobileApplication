@@ -1,9 +1,10 @@
 <?php
 /*
   POST friends/request.php — send a friend request to "to".
-  If they had already sent you one, you simply become friends.
+  If they had already sent you one, you simply become friends. They get a push notification.
  */
 require_once __DIR__ . '/../lib/bootstrap.php';
+require_once __DIR__ . '/../lib/push.php';
 require_method('POST');
 
 $me = current_user();
@@ -21,7 +22,13 @@ if ($state === 'received') {
 if ($state === 'none') {
     $inserted = q('INSERT IGNORE INTO friend_requests (from_id, to_id, created_at) VALUES (?, ?, ?)',
         [$me['id'], $to, client_time()])->rowCount();
-    if ($inserted) notify($to, $me['id'], 'friend_request');
+    if ($inserted) {
+        notify($to, $me['id'], 'friend_request');
+        push_later($to, [
+            'type' => 'friend_request', 'fromUid' => $me['id'],
+            'title' => display_name($me), 'body' => 'sent you a friend request',
+        ]);
+    }
     $state = 'sent';
 }
 reply(['state' => $state]);

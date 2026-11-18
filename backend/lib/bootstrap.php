@@ -72,6 +72,7 @@ function placeholders(array $items): string
 // ---------------------------------------------------------------- replies
 
 // Success: {"ok": true, ...data}. If this request is a queued action, the reply is remembered (see begin_action).
+// Work queued with after_reply() (e.g. push notifications) runs once the phone already has its answer.
 function reply(array $data = [], int $status = 200): void
 {
     $body = json_encode(['ok' => true] + $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -80,8 +81,32 @@ function reply(array $data = [], int $status = 200): void
             [$GLOBALS['ACTION_ID'], $GLOBALS['ACTION_USER'], $body, now_ms()]);
     }
     http_response_code($status);
+    $later = $GLOBALS['AFTER_REPLY'] ?? [];
+    if ($later) {
+        // Tell the phone the answer is complete, so it doesn't wait for the work below
+        ignore_user_abort(true);
+        header('Connection: close');
+        header('Content-Length: ' . strlen($body));
+    }
     echo $body;
+    if ($later) {
+        while (ob_get_level() > 0) ob_end_flush();
+        flush();
+        foreach ($later as $task) {
+            try {
+                $task();
+            } catch (Throwable $e) {
+                error_log('[kinnect] after reply: ' . $e->getMessage());
+            }
+        }
+    }
     exit;
+}
+
+// Runs $task after the reply has been sent (slow extras like push notifications)
+function after_reply(callable $task): void
+{
+    $GLOBALS['AFTER_REPLY'][] = $task;
 }
 
 // Failure: {"ok": false, "error": "code"}. 4xx = the request itself is wrong (the phone won't retry it).
