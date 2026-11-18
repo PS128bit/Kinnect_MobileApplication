@@ -14,6 +14,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONObject
 
 /*
   SCREEN 19 · Menu
@@ -100,7 +101,10 @@ class MenuActivity : AppCompatActivity() {
     private fun logOut() {
         if (loggingOut) return
         loggingOut = true
-        Api.post("auth/logout.php") { finishLogOut() }
+        // With this phone's push token, so the server stops sending your notifications here
+        val body = JSONObject()
+        Push.lastToken?.let { body.put("fcm_token", it) }
+        Api.post("auth/logout.php", body) { finishLogOut() }
         handler.postDelayed({ finishLogOut() }, 3000)
     }
 

@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Build
 import android.util.Base64
 import android.util.Log
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.ValueEventListener
@@ -21,9 +20,10 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.util.concurrent.Executors
 
 /*
-  Push notifications with Firebase Cloud Messaging (HTTP v1), sent straight from the app.
-  The app signs in to Google with the service-account key in assets/fcm_service_account.json (kept out of git),
-  gets an access token, and posts the notification to the other person's device token (users/{uid}/fcmToken).
+  Push notifications with Firebase Cloud Messaging. FCM is only the delivery service:
+  this phone's token is saved on our server (users/fcm_token.php) and the PHP server sends the notifications
+  (messages, screenshots, friend requests). Call notifications are still sent from the app with the
+  service-account key in assets/fcm_service_account.json (kept out of git) until calls move to the server.
  */
 object Push {
 
@@ -33,12 +33,19 @@ object Push {
     const val KEY_FROM = "fromUid"
     const val KEY_TITLE = "title"
     const val KEY_BODY = "body"
+    const val KEY_CHAT_ID = "chatId"
     const val TYPE_MESSAGE = "message"
+    const val TYPE_SCREENSHOT = "screenshot"
+    const val TYPE_FRIEND_REQUEST = "friend_request"
+    const val TYPE_FRIEND_ACCEPTED = "friend_accepted"
 
     private const val TAG = "Push"
     private const val KEY_FILE = "fcm_service_account.json"
     private const val SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
     private const val TOKEN_URL = "https://oauth2.googleapis.com/token"
+    // This phone's token (not tied to an account), so logging out can tell the server to forget it
+    private const val PREFS = "push"
+    private const val PREF_TOKEN = "fcm_token"
 
     private val network = Executors.newSingleThreadExecutor()
     private var accessToken: String? = null
@@ -53,22 +60,24 @@ object Push {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    // Saves this phone's FCM token on your user, so others can reach you
+    // The last token this phone got from FCM (sent with logout)
+    val lastToken: String?
+        get() = KinnectApp.instance.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_TOKEN, null)
+
+    // Saves this phone's FCM token on our server for the signed-in user, so the server can reach this phone
     fun saveToken(token: String? = null) {
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
-        if (token != null) {
-            Session.usersRef().child(uid).child("fcmToken").setValue(token)
+        if (!Account.isSignedIn) return
+        if (token == null) {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { saveToken(it) }
             return
         }
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { saveToken(it) }
+        KinnectApp.instance.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PREF_TOKEN, token).apply()
+        Api.post("users/fcm_token.php", JSONObject().put("token", token)) { result ->
+            if (!result.ok) Log.w(TAG, "Couldn't save the push token: ${result.error}")
+        }
     }
 
-    // A new chat message: "Aisha Khan" / "See you at 8"
-    fun newMessage(context: Context, from: String, to: String, body: String) {
-        send(context, from, to, mapOf(KEY_TYPE to TYPE_MESSAGE), body)
-    }
-
-    // Looks up your name and their token, then sends on a background thread
+    // Call notifications only (until calls move to the server): looks up their token, then sends in the background
     fun send(context: Context, from: String, to: String, data: Map<String, String>, body: String) {
         val app = context.applicationContext
         Session.usersRef().child(to).child("fcmToken").addListenerForSingleValueEvent(object : ValueEventListener {
