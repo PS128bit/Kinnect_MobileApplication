@@ -3,6 +3,8 @@ package com.teamsupernova.i230853_i230707
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.view.View
 import android.widget.EditText
@@ -21,17 +23,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.Query
-import com.google.firebase.database.ValueEventListener
 import java.io.File
 
 /*
   SCREEN 06 · Comments
-  Live comments of a post with replies, comment likes and photo comments. Reply opens "Replying to …" with Cancel.
+  Comments of a post with replies, comment likes and photo comments (comments/ endpoints, saved in SQLite so they
+  show offline). New comments from others appear while the screen is open. Reply opens "Replying to …" with Cancel.
   Opened from Comment on a Home post (or a notification about a post).
  */
 class CommentsActivity : AppCompatActivity() {
@@ -39,7 +36,8 @@ class CommentsActivity : AppCompatActivity() {
     companion object {
         // How many replies show under a comment before "View N more replies"
         private const val REPLIES_SHOWN = 2
-        private const val PHOTO_SIZE = 1080
+        // How often the open screen asks for new comments
+        private const val REFRESH_MS = 5_000L
     }
 
     private lateinit var me: String
@@ -67,7 +65,13 @@ class CommentsActivity : AppCompatActivity() {
     private var cameraPhoto: Uri? = null
     private var sending = false
 
-    private val listeners = mutableListOf<Pair<Query, ValueEventListener>>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val periodicRefresh = object : Runnable {
+        override fun run() {
+            refresh()
+            handler.postDelayed(this, REFRESH_MS)
+        }
+    }
 
     // Photo picker → one photo for the comment
     private val pickPhoto = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -98,13 +102,13 @@ class CommentsActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
+        val myId = Account.userId
         val id = intent.getStringExtra(Post.EXTRA_POST_ID)
-        if (user == null || id == null) {
+        if (myId == null || id == null) {
             finish()
             return
         }
-        me = user.uid
+        me = myId
         postId = id
 
         // Back arrow: return to the previous screen
@@ -144,24 +148,43 @@ class CommentsActivity : AppCompatActivity() {
 
         setUpReplyBar()
 
-        // The post: reaction summary, and its author (who gets told about new comments)
-        listen(FirebaseDatabase.getInstance().getReference("posts").child(postId)) { snapshot ->
-            val loaded = if (snapshot.exists()) Post.from(snapshot) else null
-            if (loaded == null) {
+        // Saved post + comments at once (offline too), redrawn whenever they change
+        showSaved()
+        Changes.listen(this, Changes.COMMENTS, Changes.POSTS) { showSaved() }
+    }
+
+    private fun showSaved() {
+        LocalDb.post(postId)?.let {
+            post = it
+            showReactions(it)
+        }
+        comments = CommentStore.comments(postId)
+        people.putAll(LocalDb.users(comments.map { it.uid } + comments.mapNotNull { it.replyToUid }))
+        showComments()
+    }
+
+    private fun refresh() {
+        CommentStore.refresh(postId, tag = this) { exists ->
+            if (!exists) {
                 Toast.makeText(this, R.string.post_unavailable, Toast.LENGTH_SHORT).show()
                 finish()
-                return@listen
+                return@refresh
             }
-            post = loaded
-            showReactions(loaded)
+            // A post that isn't in the feed (e.g. opened from a notification) still gets its reactions shown
+            if (post == null) showSaved()
         }
+    }
 
-        // All comments and replies of the post, live
-        listen(CommentStore.ref(postId)) { snapshot ->
-            comments = snapshot.children.mapNotNull { Comment.from(it) }
-            val uids = comments.map { it.uid } + comments.mapNotNull { it.replyToUid }
-            loadPeople(uids) { showComments() }
-        }
+    override fun onResume() {
+        super.onResume()
+        if (!::postId.isInitialized) return
+        handler.removeCallbacks(periodicRefresh)
+        handler.post(periodicRefresh)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(periodicRefresh)
     }
 
     private fun setUpReplyBar() {
@@ -276,39 +299,29 @@ class CommentsActivity : AppCompatActivity() {
         ImageUtils.thumbnail(this, uri, 300) { bitmap -> if (photo == uri) iv.setImageBitmap(bitmap) }
     }
 
-    // Shrinks the photo (background thread), then saves the comment
+    // Shrinks the photo, shows the comment at once ("Sending…") and queues it for the server
     private fun send() {
-        val current = post ?: return
         if (sending) return
         val text = etReply.text.toString().trim()
         val image = photo
         if (text.isEmpty() && image == null) return
+        // A post opened from a notification may not be saved yet: use what we know about it
+        val current = post ?: Post(postId, "", "", null, 0, 0L)
 
         sending = true
         ivSend.isEnabled = false
         ivSend.alpha = 0.5f
         val target = replyingTo
-        Thread {
-            val encoded = image?.let { ImageUtils.encode(this, it, PHOTO_SIZE, square = false, quality = 70) }
-            runOnUiThread {
-                if (image != null && encoded == null) {
-                    doneSending()
-                    Toast.makeText(this, R.string.comment_failed, Toast.LENGTH_SHORT).show()
-                    return@runOnUiThread
-                }
-                // A reply keeps its thread open so it shows up; scroll to the new comment when it arrives
-                if (target != null) expanded.add(target.parentId ?: target.id)
-                scrollToId = CommentStore.send(current, me, text, encoded, target) { ok ->
-                    if (!ok) Toast.makeText(this, R.string.comment_failed, Toast.LENGTH_SHORT).show()
-                }
-                // The comment shows straight away (Firebase saves it locally first), so clear the bar now
-                etReply.text.clear()
-                photo = null
-                findViewById<View>(R.id.rl_reply_photo).visibility = View.GONE
-                cancelReply()
-                doneSending()
-            }
-        }.start()
+        // A reply keeps its thread open so it shows up; scroll to the new comment once it's in the list
+        if (target != null) expanded.add(target.parentId ?: target.id)
+        scrollToId = CommentStore.send(this, current, me, text, image, target) { queued ->
+            if (!queued) Toast.makeText(this, R.string.comment_failed, Toast.LENGTH_SHORT).show()
+            doneSending()
+        }
+        etReply.text.clear()
+        photo = null
+        findViewById<View>(R.id.rl_reply_photo).visibility = View.GONE
+        cancelReply()
     }
 
     private fun doneSending() {
@@ -340,40 +353,9 @@ class CommentsActivity : AppCompatActivity() {
         }
     }
 
-    // Loads any people not loaded yet, then runs done()
-    private fun loadPeople(ids: Collection<String>, done: () -> Unit) {
-        val missing = ids.filter { it !in people }.distinct()
-        if (missing.isEmpty()) {
-            done()
-            return
-        }
-        var waiting = missing.size
-        for (id in missing) {
-            Session.usersRef().child(id).addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    if (snapshot.exists()) Person.from(snapshot)?.let { people[id] = it }
-                    if (--waiting == 0) done()
-                }
-
-                override fun onCancelled(error: DatabaseError) {
-                    if (--waiting == 0) done()
-                }
-            })
-        }
-    }
-
-    // Adds a live listener and remembers it so it can be removed later
-    private fun listen(query: Query, onChange: (DataSnapshot) -> Unit) {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) = onChange(snapshot)
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        query.addValueEventListener(listener)
-        listeners.add(query to listener)
-    }
-
     override fun onDestroy() {
         super.onDestroy()
-        for ((query, listener) in listeners) query.removeEventListener(listener)
+        handler.removeCallbacks(periodicRefresh)
+        Api.cancel(this)
     }
 }

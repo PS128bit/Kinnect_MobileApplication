@@ -39,7 +39,6 @@ class CommentAdapter(
     companion object {
         private const val TYPE_COMMENT = 0
         private const val TYPE_MORE = 1
-        private const val PHOTO_SIZE = 540
     }
 
     class CommentHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -56,9 +55,6 @@ class CommentAdapter(
         val tvReply: TextView = view.findViewById(R.id.tv_comment_reply)
         val llLikes: View = view.findViewById(R.id.ll_comment_likes)
         val tvLikeCount: TextView = view.findViewById(R.id.tv_comment_like_count)
-
-        // Which comment this row shows right now; a photo arriving late checks it before showing
-        var boundId: String? = null
     }
 
     class MoreHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -95,7 +91,6 @@ class CommentAdapter(
         val comment = row.comment
         val context = holder.itemView.context
         val density = context.resources.displayMetrics.density
-        holder.boundId = comment.id
 
         // A reply: smaller avatar, pushed in, with the thread line. A top comment: full size at the edge.
         val params = holder.rlAvatar.layoutParams as RelativeLayout.LayoutParams
@@ -115,7 +110,7 @@ class CommentAdapter(
         holder.tvAvatar.text = Session.initialsOf(name)
         holder.tvAvatar.backgroundTintList =
             ColorStateList.valueOf(ContextCompat.getColor(context, Session.avatarColor(comment.uid)))
-        ImageUtils.showPhoto(holder.ivAvatar, author?.photo)
+        Media.showAvatar(holder.ivAvatar, author?.photo)
 
         // The text, with "@Name" in teal in front when answering someone in the thread
         val text = SpannableStringBuilder()
@@ -130,16 +125,16 @@ class CommentAdapter(
         holder.tvText.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
 
         // Photo (image comments)
-        holder.ivPhoto.setImageDrawable(null)
         holder.ivPhoto.visibility = if (comment.hasImage) View.VISIBLE else View.GONE
-        if (comment.hasImage) {
-            CommentStore.loadImage(postId, comment.id, PHOTO_SIZE) { bitmap ->
-                if (holder.boundId == comment.id) holder.ivPhoto.setImageBitmap(bitmap)
-            }
-        }
+        Media.load(holder.ivPhoto, comment.image)
 
-        // Time, Like (teal once you've liked it), Reply, and the like count pill
-        holder.tvTime.text = TimeAgo.short(context, comment.timestamp)
+        // Time ("Sending…" until it reaches the server), Like (teal once you've liked it), Reply, like count pill
+        holder.tvTime.text = when {
+            comment.failed -> context.getString(R.string.comment_not_sent)
+            comment.pending -> context.getString(R.string.comment_sending)
+            else -> TimeAgo.short(context, comment.timestamp)
+        }
+        holder.itemView.alpha = if (comment.pending || comment.failed) 0.7f else 1f
         val liked = me in comment.likes
         holder.tvLike.setTextColor(ContextCompat.getColor(context, if (liked) R.color.kinnect_teal else R.color.text_secondary))
         holder.llLikes.visibility = if (comment.likes.isEmpty()) View.GONE else View.VISIBLE

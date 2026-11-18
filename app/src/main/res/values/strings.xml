@@ -565,7 +565,7 @@
     <string name="editor_close_friends_title">Close friends</string>
     <string name="story_sharing">Sharing your story…</string>
     <string name="story_share_failed">Couldn’t share your story. Try again.</string>
-    <string name="story_video_too_big">This video is too big. Try a shorter one (up to 8 MB).</string>
+    <string name="story_video_too_big">This video is too big. Try a shorter one (up to 25 MB).</string>
     <string name="story_gone">This story isn’t available anymore</string>
     <string name="story_reaction_sent">Reaction sent</string>
     <string name="story_reply_soon">Replies arrive with Chats</string>
@@ -674,4 +674,18 @@
     </plurals>
     <string name="logout_pending_message">Log out now and those changes will be lost. Connect to the internet first to keep them.</string>
 
+    <!-- Assignment 3 · comments, stories and chats on the web services (offline queue) -->
+    <string name="comment_sending">Sending…</string>
+    <string name="comment_not_sent">Not sent</string>
+    <string name="editor_close_friends_failed">Couldn’t save your Close friends list. Check your connection.</string>
+    <string name="chat_preview_video">Sent a video</string>
+    <string name="chat_preview_file">Sent a file: %1$s</string>
+    <string name="chat_sending">Sending…</string>
+    <string name="chat_not_sent">Not sent</string>
+    <string name="chat_file">File</string>
+    <string name="chat_send_failed">Couldn’t send this. Try again.</string>
+    <string name="chat_file_too_big">This file is too big (up to 25 MB).</string>
+    <string name="chat_no_app_to_open">No app on this phone can open this</string>
+    <string name="cd_play_video">Play video</string>
+    <string name="cd_file">File</string>
 </resources>
