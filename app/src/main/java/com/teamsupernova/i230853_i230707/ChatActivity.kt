@@ -2,16 +2,20 @@ package com.teamsupernova.i230853_i230707
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.text.format.DateUtils
 import android.view.View
+import android.webkit.MimeTypeMap
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
@@ -30,11 +34,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.Query
-import com.google.firebase.database.ValueEventListener
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -42,8 +41,10 @@ import java.util.Locale
 
 /*
   SCREEN 21 · Chat
-  A live conversation: text, photos and shared posts. Long-press a message to reply, heart it, copy it,
+  A conversation: text, photos, videos, files and shared posts. Long-press a message to reply, heart it, copy it,
   or (your own, within 5 minutes) edit or delete it. Header shows "Active now" / last seen.
+  Messages are read from SQLite (works offline) and the server is asked for new ones every 2 seconds while open;
+  what you send waits in the sync queue ("Sending…") until there is a connection.
   Taking a screenshot here adds "Anas took a screenshot" to the chat and notifies the other person.
   The phone and video icons start Agora calls; finished calls show up here as "Voice call · 02:31".
   Opened from Chats, Other profile, a story reply or Share.
@@ -53,7 +54,8 @@ class ChatActivity : AppCompatActivity() {
     companion object {
         // The person this chat is with
         const val EXTRA_UID = "extra_uid"
-        private const val PAGE = 300
+        // How often the open chat asks for new messages
+        private const val POLL_MS = 2_000L
         // A time divider when an hour passes between messages
         private const val GAP = 60 * 60 * 1000L
         // The chat on screen right now: its push notifications aren't shown
@@ -73,6 +75,8 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var intro: View
     private var theirLastRead = 0L
     private var onScreen = false
+    // Newest message of theirs already marked as read
+    private var readUpTo = 0L
 
     private lateinit var etMessage: EditText
     private lateinit var ivSend: ImageView
@@ -80,7 +84,13 @@ class ChatActivity : AppCompatActivity() {
     private var editing: Message? = null
     private var cameraPhoto: Uri? = null
 
-    private val listeners = mutableListOf<Pair<Query, ValueEventListener>>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            ChatStore.refreshMessages(otherUid, tag = this@ChatActivity)
+            handler.postDelayed(this, POLL_MS)
+        }
+    }
 
     // Screenshots of this chat: a system message (which also sends them a push notification)
     private val screenshots = ScreenshotWatcher(this) {
@@ -94,13 +104,21 @@ class ChatActivity : AppCompatActivity() {
         else Toast.makeText(this, R.string.call_need_permissions, Toast.LENGTH_SHORT).show()
     }
 
-    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) sendPhoto(uri)
+    // Gallery: a photo or a video
+    private val pickMedia = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val isVideo = contentResolver.getType(uri)?.startsWith("video") == true
+        sendMedia(if (isVideo) ChatStore.TYPE_VIDEO else ChatStore.TYPE_IMAGE, uri)
+    }
+
+    // "More": any file (PDF, document, …)
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) sendMedia(ChatStore.TYPE_FILE, uri)
     }
 
     private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val uri = cameraPhoto
-        if (saved && uri != null) sendPhoto(uri)
+        if (saved && uri != null) sendMedia(ChatStore.TYPE_IMAGE, uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,13 +132,13 @@ class ChatActivity : AppCompatActivity() {
             insets
         }
 
-        val user = FirebaseAuth.getInstance().currentUser
+        val myId = Account.userId
         val uid = intent.getStringExtra(EXTRA_UID)
-        if (user == null || uid == null || uid == user.uid) {
+        if (myId == null || uid == null || uid == myId) {
             finish()
             return
         }
-        me = user.uid
+        me = myId
         otherUid = uid
         chatId = ChatStore.chatId(me, otherUid)
 
@@ -144,7 +162,7 @@ class ChatActivity : AppCompatActivity() {
         list.layoutManager = layoutManager
         intro = layoutInflater.inflate(R.layout.item_chat_intro, list, false)
         adapter = MessageAdapter(
-            rows, chatId, me,
+            rows, me,
             other = { other },
             otherUid = otherUid,
             onLongPress = { message -> showOptions(message) },
@@ -152,58 +170,59 @@ class ChatActivity : AppCompatActivity() {
                 val comments = Intent(this, CommentsActivity::class.java)
                 comments.putExtra(Post.EXTRA_POST_ID, postId)
                 startActivity(comments)
-            }
+            },
+            onOpenMedia = { message -> openMedia(message) }
         )
         list.adapter = ConcatAdapter(SingleViewAdapter(intro), adapter)
 
         setUpMessageBar()
-        listenToThem()
 
-        // Messages, live (the newest PAGE)
-        listen(ChatStore.messages(chatId).orderByKey().limitToLast(PAGE)) { snapshot ->
-            messages = snapshot.children.mapNotNull { Message.from(it) }
-            showMessages()
-            if (onScreen) ChatStore.markRead(me, chatId)
-        }
-
-        // When they last read the chat: puts the seen dot under your messages
-        listen(ChatStore.userChats(otherUid).child(chatId).child("lastRead")) { snapshot ->
-            theirLastRead = snapshot.getValue(Long::class.java) ?: 0L
-            showMessages()
+        // The saved chat at once, then whenever it changes (new messages, sent, synced)
+        showThem()
+        showSaved()
+        Changes.listen(this, Changes.MESSAGES) {
+            showThem()
+            showSaved()
         }
     }
 
-    // Name, pictures, and "Active now" / "Active 5m ago", live
-    private fun listenToThem() {
-        listen(Session.usersRef().child(otherUid)) { snapshot ->
-            if (!snapshot.exists()) return@listen
-            other = Person.from(snapshot)
-            val name = Session.displayName(snapshot)
-            val photo = snapshot.child("photo").getValue(String::class.java)
-            val color = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(otherUid)))
+    // Name, pictures, and "Active now" / "Active 5m ago" (refreshed with every poll)
+    private fun showThem() {
+        val person = LocalDb.user(otherUid) ?: return
+        other = person
+        val name = person.name
+        val color = ColorStateList.valueOf(ContextCompat.getColor(this, Session.avatarColor(otherUid)))
 
-            findViewById<TextView>(R.id.tv_chat_header_name).text = name
-            val headerAvatar = findViewById<TextView>(R.id.tv_chat_header_avatar)
-            headerAvatar.text = Session.initialsOf(name)
-            headerAvatar.backgroundTintList = color
-            ImageUtils.showPhoto(findViewById(R.id.iv_chat_header_avatar), photo)
+        findViewById<TextView>(R.id.tv_chat_header_name).text = name
+        val headerAvatar = findViewById<TextView>(R.id.tv_chat_header_avatar)
+        headerAvatar.text = Session.initialsOf(name)
+        headerAvatar.backgroundTintList = color
+        Media.showAvatar(findViewById(R.id.iv_chat_header_avatar), person.photo)
 
-            intro.findViewById<TextView>(R.id.tv_chat_intro_name).text = name
-            val introAvatar = intro.findViewById<TextView>(R.id.tv_chat_intro_avatar)
-            introAvatar.text = Session.initialsOf(name)
-            introAvatar.backgroundTintList = color
-            ImageUtils.showPhoto(intro.findViewById(R.id.iv_chat_intro_avatar), photo)
-            intro.findViewById<TextView>(R.id.tv_chat_intro_sub).setText(R.string.chat_intro_friends)
+        intro.findViewById<TextView>(R.id.tv_chat_intro_name).text = name
+        val introAvatar = intro.findViewById<TextView>(R.id.tv_chat_intro_avatar)
+        introAvatar.text = Session.initialsOf(name)
+        introAvatar.backgroundTintList = color
+        Media.showAvatar(intro.findViewById(R.id.iv_chat_intro_avatar), person.photo)
+        intro.findViewById<TextView>(R.id.tv_chat_intro_sub).setText(R.string.chat_intro_friends)
 
-            val online = snapshot.child("online").getValue(Boolean::class.java) == true
-            val lastSeen = snapshot.child("lastSeen").getValue(Long::class.java)
-            findViewById<View>(R.id.v_chat_header_online).visibility = if (online) View.VISIBLE else View.GONE
-            findViewById<TextView>(R.id.tv_chat_header_status).text = when {
-                online -> getString(R.string.chat_active_now)
-                lastSeen != null -> getString(R.string.chat_active_ago, TimeAgo.short(this, lastSeen))
-                else -> ""
-            }
-            adapter.notifyDataSetChanged()
+        findViewById<View>(R.id.v_chat_header_online).visibility = if (person.online) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.tv_chat_header_status).text = when {
+            person.online -> getString(R.string.chat_active_now)
+            person.lastSeen > 0 -> getString(R.string.chat_active_ago, TimeAgo.short(this, person.lastSeen))
+            else -> ""
+        }
+    }
+
+    private fun showSaved() {
+        messages = LocalDb.messages(chatId)
+        theirLastRead = LocalDb.chats().firstOrNull { it.chatId == chatId }?.theirLastRead ?: 0L
+        showMessages()
+        // New messages from them while you're looking at the chat count as read
+        val newestTheirs = messages.lastOrNull { it.senderUid != me }?.timestamp ?: 0L
+        if (onScreen && newestTheirs > readUpTo) {
+            readUpTo = newestTheirs
+            ChatStore.markRead(otherUid)
         }
     }
 
@@ -267,12 +286,10 @@ class ChatActivity : AppCompatActivity() {
         ivSend.setOnClickListener { send() }
 
         findViewById<View>(R.id.iv_chat_gallery).setOnClickListener {
-            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         }
         findViewById<View>(R.id.iv_chat_camera).setOnClickListener { openCamera() }
-        findViewById<View>(R.id.iv_chat_more).setOnClickListener {
-            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
+        findViewById<View>(R.id.iv_chat_more).setOnClickListener { pickFile.launch(arrayOf("*/*")) }
         findViewById<View>(R.id.iv_chat_mic).setOnClickListener {
             Toast.makeText(this, R.string.create_option_unavailable, Toast.LENGTH_SHORT).show()
         }
@@ -288,7 +305,7 @@ class ChatActivity : AppCompatActivity() {
             if (text.isEmpty()) return
             // The 5 minutes may have run out while typing
             if (ChatStore.canChange(editingMessage, me)) {
-                ChatStore.edit(me, otherUid, editingMessage, text, editingMessage.id == messages.lastOrNull()?.id)
+                ChatStore.edit(otherUid, editingMessage, text, editingMessage.id == messages.lastOrNull()?.id)
             } else {
                 Toast.makeText(this, R.string.chat_too_late, Toast.LENGTH_SHORT).show()
             }
@@ -311,21 +328,39 @@ class ChatActivity : AppCompatActivity() {
         takePhoto.launch(uri)
     }
 
-    // Shrinks the photo on a background thread, then sends it
-    private fun sendPhoto(uri: Uri) {
+    // Copies the photo / video / file for the upload queue, then it shows in the chat as "Sending…"
+    private fun sendMedia(type: String, uri: Uri) {
         val replyTo = replyingTo?.id
         clearReplyAndEdit()
-        Toast.makeText(this, R.string.chat_sending_photo, Toast.LENGTH_SHORT).show()
-        Thread {
-            val image = ImageUtils.encode(this, uri, 1080, square = false, quality = 70)
-            runOnUiThread {
-                if (image == null) {
-                    Toast.makeText(this, R.string.comment_failed, Toast.LENGTH_SHORT).show()
-                } else {
-                    ChatStore.send(me, otherUid, ChatStore.TYPE_IMAGE, image = image, replyTo = replyTo)
-                }
+        ChatStore.sendMedia(this, me, otherUid, type, uri, replyTo) { error ->
+            if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+            else list.scrollToPosition(rows.size)
+        }
+    }
+
+    // A photo, video or file: opened in the phone's viewer / player (from the server, or the phone if not sent yet)
+    private fun openMedia(message: Message) {
+        val path = message.media ?: return
+        val name = message.mediaName ?: path
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            ?: when (message.type) {
+                ChatStore.TYPE_IMAGE -> "image/jpeg"
+                ChatStore.TYPE_VIDEO -> "video/mp4"
+                else -> "*/*"
             }
-        }.start()
+        val uri = if (path.startsWith("/")) {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", File(path))
+        } else {
+            Uri.parse(Api.mediaUrl(path))
+        }
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(view)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.chat_no_app_to_open, Toast.LENGTH_SHORT).show()
+        } catch (e: IllegalArgumentException) {
+            Toast.makeText(this, R.string.chat_no_app_to_open, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun callPermissions(video: Boolean): Array<String> =
@@ -352,12 +387,12 @@ class ChatActivity : AppCompatActivity() {
 
     // Long press: Reply, Heart, Copy, and Edit / Delete for your own messages in their first 5 minutes
     private fun showOptions(message: Message) {
-        if (message.deleted || message.type == ChatStore.TYPE_SYSTEM || message.type == ChatStore.TYPE_CALL) return
+        if (message.deleted || message.failed || message.type == ChatStore.TYPE_SYSTEM || message.type == ChatStore.TYPE_CALL) return
         val labels = mutableListOf<String>()
         val actions = mutableListOf<() -> Unit>()
         labels.add(getString(R.string.action_reply)); actions.add { startReply(message) }
         labels.add(getString(if (me in message.hearts) R.string.chat_remove_heart else R.string.chat_heart))
-        actions.add { ChatStore.toggleHeart(chatId, message, me) }
+        actions.add { ChatStore.toggleHeart(message, me) }
         if (message.type == ChatStore.TYPE_TEXT) {
             labels.add(getString(R.string.chat_copy)); actions.add { copy(message.text) }
         }
@@ -395,7 +430,7 @@ class ChatActivity : AppCompatActivity() {
             .setTitle(R.string.chat_delete_title)
             .setPositiveButton(R.string.delete) { _, _ ->
                 if (ChatStore.canChange(message, me)) {
-                    ChatStore.delete(me, otherUid, message, message.id == messages.lastOrNull()?.id)
+                    ChatStore.delete(otherUid, message, message.id == messages.lastOrNull()?.id)
                 } else {
                     Toast.makeText(this, R.string.chat_too_late, Toast.LENGTH_SHORT).show()
                 }
@@ -445,7 +480,10 @@ class ChatActivity : AppCompatActivity() {
         onScreen = true
         if (!::chatId.isInitialized) return
         openChatId = chatId
-        ChatStore.markRead(me, chatId)
+        readUpTo = messages.lastOrNull { it.senderUid != me }?.timestamp ?: 0L
+        ChatStore.markRead(otherUid)
+        handler.removeCallbacks(poll)
+        handler.post(poll)
         // Clear this chat's notification if it's still showing
         NotificationManagerCompat.from(this).cancel(chatId.hashCode())
     }
@@ -454,20 +492,12 @@ class ChatActivity : AppCompatActivity() {
         super.onPause()
         onScreen = false
         openChatId = null
-    }
-
-    // Adds a live listener and remembers it so it can be removed later
-    private fun listen(query: Query, onChange: (DataSnapshot) -> Unit) {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) = onChange(snapshot)
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        query.addValueEventListener(listener)
-        listeners.add(query to listener)
+        handler.removeCallbacks(poll)
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        for ((query, listener) in listeners) query.removeEventListener(listener)
+        handler.removeCallbacks(poll)
+        Api.cancel(this)
     }
 }

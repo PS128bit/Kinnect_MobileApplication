@@ -2,6 +2,7 @@ package com.teamsupernova.i230853_i230707
 
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.text.format.Formatter
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -9,23 +10,20 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.ValueEventListener
 
 /*
   Messages of a Chat: yours on the right (item_message_out), theirs on the left (item_message_in),
-  app notes in the middle (item_message_system). Shows replies, photos, shared posts, hearts, "Edited" and seen.
+  app notes in the middle (item_message_system). Shows replies, photos, videos, files, shared posts, hearts,
+  "Edited", "Sending…" / "Not sent" and seen. Photos and videos come from our server (or the phone while uploading).
  */
 class MessageAdapter(
     private val rows: List<Row>,
-    private val chatId: String,
     private val me: String,
     private val other: () -> Person?,
     private val otherUid: String,
     private val onLongPress: (Message) -> Unit,
-    private val onOpenPost: (String) -> Unit
+    private val onOpenPost: (String) -> Unit,
+    private val onOpenMedia: (Message) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     data class Row(
@@ -43,10 +41,6 @@ class MessageAdapter(
         private const val TYPE_SYSTEM = 2
     }
 
-    // Shared posts already loaded (null = deleted)
-    private val posts = mutableMapOf<String, Post?>()
-    private val postAuthors = mutableMapOf<String, String>()
-
     class SystemHolder(view: View) : RecyclerView.ViewHolder(view) {
         val tvText: TextView = view.findViewById(R.id.tv_msg_system)
     }
@@ -57,7 +51,12 @@ class MessageAdapter(
         val tvQuote: TextView = view.findViewById(R.id.tv_msg_quote)
         val llContent: View = view.findViewById(R.id.ll_msg_content)
         val tvText: TextView = view.findViewById(R.id.tv_msg_text)
+        val flMedia: View = view.findViewById(R.id.fl_msg_media)
         val ivPhoto: ImageView = view.findViewById(R.id.iv_msg_photo)
+        val ivPlay: View = view.findViewById(R.id.iv_msg_play)
+        val llFile: View = view.findViewById(R.id.ll_msg_file)
+        val tvFileName: TextView = view.findViewById(R.id.tv_msg_file_name)
+        val tvFileSize: TextView = view.findViewById(R.id.tv_msg_file_size)
         val llPost: View = view.findViewById(R.id.ll_msg_post)
         val ivPostPhoto: ImageView = view.findViewById(R.id.iv_msg_post_photo)
         val tvPostAuthor: TextView = view.findViewById(R.id.tv_msg_post_author)
@@ -70,7 +69,6 @@ class MessageAdapter(
         val rlAvatar: View? = view.findViewById(R.id.rl_msg_avatar)
         val tvAvatar: TextView? = view.findViewById(R.id.tv_msg_avatar)
         val ivAvatar: ImageView? = view.findViewById(R.id.iv_msg_avatar)
-        var boundId: String? = null
     }
 
     override fun getItemViewType(position: Int): Int {
@@ -113,7 +111,6 @@ class MessageAdapter(
     private fun bind(holder: MessageHolder, row: Row) {
         val message = row.message
         val context = holder.itemView.context
-        holder.boundId = message.id
 
         holder.tvDay.text = row.dayLabel
         holder.tvDay.visibility = if (row.dayLabel == null) View.GONE else View.VISIBLE
@@ -124,25 +121,34 @@ class MessageAdapter(
         holder.tvQuote.text = row.quote
         holder.tvQuote.visibility = if (row.quote == null) View.GONE else View.VISIBLE
 
-        // Body: deleted, text, photo or shared post
+        // Body: deleted, text, photo, video, file or shared post
         holder.tvText.visibility = View.GONE
-        holder.ivPhoto.visibility = View.GONE
+        holder.flMedia.visibility = View.GONE
+        holder.llFile.visibility = View.GONE
         holder.llPost.visibility = View.GONE
         holder.tvText.setTypeface(null, Typeface.NORMAL)
+        holder.flMedia.setOnClickListener(null)
+        holder.llFile.setOnClickListener(null)
         when {
             message.deleted -> {
                 holder.tvText.visibility = View.VISIBLE
                 holder.tvText.setText(R.string.chat_deleted)
                 holder.tvText.setTypeface(null, Typeface.ITALIC)
             }
-            message.type == ChatStore.TYPE_IMAGE -> {
-                holder.ivPhoto.visibility = View.VISIBLE
-                holder.ivPhoto.setImageDrawable(null)
-                ChatStore.loadImage(chatId, message.id) { bitmap ->
-                    if (holder.boundId == message.id) holder.ivPhoto.setImageBitmap(bitmap)
-                }
+            message.type == ChatStore.TYPE_IMAGE || message.type == ChatStore.TYPE_VIDEO -> {
+                val isVideo = message.type == ChatStore.TYPE_VIDEO
+                holder.flMedia.visibility = View.VISIBLE
+                holder.ivPlay.visibility = if (isVideo) View.VISIBLE else View.GONE
+                Media.load(holder.ivPhoto, if (isVideo) message.thumb else message.media)
+                holder.flMedia.setOnClickListener { onOpenMedia(message) }
             }
-            message.type == ChatStore.TYPE_POST && message.postId != null -> bindPost(holder, message.postId)
+            message.type == ChatStore.TYPE_FILE -> {
+                holder.llFile.visibility = View.VISIBLE
+                holder.tvFileName.text = message.mediaName ?: context.getString(R.string.chat_file)
+                holder.tvFileSize.text = message.mediaSize?.let { Formatter.formatShortFileSize(context, it) } ?: ""
+                holder.llFile.setOnClickListener { onOpenMedia(message) }
+            }
+            message.type == ChatStore.TYPE_POST && message.postId != null -> bindPost(holder, message)
             else -> {
                 holder.tvText.visibility = View.VISIBLE
                 holder.tvText.text = message.text
@@ -150,7 +156,16 @@ class MessageAdapter(
         }
 
         holder.rlHeart.visibility = if (message.hearts.isEmpty()) View.GONE else View.VISIBLE
-        holder.tvEdited.visibility = if (message.edited && !message.deleted) View.VISIBLE else View.GONE
+        // Under the bubble: "Not sent" (the server refused it), "Sending…" (waiting for the connection) or "Edited"
+        val note = when {
+            message.failed -> context.getString(R.string.chat_not_sent)
+            message.pending && message.senderUid == me -> context.getString(R.string.chat_sending)
+            message.edited && !message.deleted -> context.getString(R.string.chat_edited)
+            else -> null
+        }
+        holder.tvEdited.text = note
+        holder.tvEdited.visibility = if (note == null) View.GONE else View.VISIBLE
+        holder.llContent.alpha = if (message.pending && message.senderUid == me) 0.7f else 1f
         holder.vSeen?.visibility = if (row.seen) View.VISIBLE else View.GONE
         holder.vSeen?.backgroundTintList =
             ColorStateList.valueOf(ContextCompat.getColor(context, Session.avatarColor(otherUid)))
@@ -162,7 +177,7 @@ class MessageAdapter(
             holder.tvAvatar?.text = Session.initialsOf(person?.name ?: "")
             holder.tvAvatar?.backgroundTintList =
                 ColorStateList.valueOf(ContextCompat.getColor(context, Session.avatarColor(otherUid)))
-            holder.ivAvatar?.let { ImageUtils.showPhoto(it, person?.photo) }
+            holder.ivAvatar?.let { Media.showAvatar(it, person?.photo) }
         }
 
         holder.llContent.setOnLongClickListener {
@@ -171,57 +186,26 @@ class MessageAdapter(
         }
     }
 
-    // Shared post card: loads the post (once), its author's name and first photo
-    private fun bindPost(holder: MessageHolder, postId: String) {
+    // Shared post card: its author, text and first photo come with the message (no card = the post was deleted)
+    private fun bindPost(holder: MessageHolder, message: Message) {
+        val postId = message.postId ?: return
         holder.llPost.visibility = View.VISIBLE
-        holder.ivPostPhoto.setImageDrawable(null)
-        holder.llPost.setOnClickListener { onOpenPost(postId) }
-        if (postId in posts) {
-            showPost(holder, postId)
-            return
-        }
-        holder.tvPostAuthor.text = ""
-        holder.tvPostText.text = ""
-        FirebaseDatabase.getInstance().getReference("posts").child(postId)
-            .addListenerForSingleValueEvent(object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    val post = Post.from(snapshot)
-                    posts[postId] = post
-                    if (post == null) {
-                        notifyDataSetChanged()
-                        return
-                    }
-                    Session.usersRef().child(post.authorUid).addListenerForSingleValueEvent(object : ValueEventListener {
-                        override fun onDataChange(snapshot: DataSnapshot) {
-                            postAuthors[postId] = Session.displayName(snapshot)
-                            notifyDataSetChanged()
-                        }
-
-                        override fun onCancelled(error: DatabaseError) {}
-                    })
-                }
-
-                override fun onCancelled(error: DatabaseError) {}
-            })
-    }
-
-    private fun showPost(holder: MessageHolder, postId: String) {
-        val post = posts[postId]
+        val post = message.post
         if (post == null) {
+            holder.llPost.setOnClickListener(null)
             holder.ivPostPhoto.visibility = View.GONE
             holder.tvPostAuthor.setText(R.string.post_unavailable)
             holder.tvPostText.text = ""
+            holder.tvPostText.visibility = View.GONE
             return
         }
-        holder.tvPostAuthor.text = postAuthors[postId] ?: ""
-        holder.tvPostText.text = post.text
-        holder.tvPostText.visibility = if (post.text.isEmpty()) View.GONE else View.VISIBLE
-        holder.ivPostPhoto.visibility = if (post.imageCount > 0) View.VISIBLE else View.GONE
-        if (post.imageCount > 0) {
-            val boundId = holder.boundId
-            PostImages.load(postId, 0, 540) { bitmap ->
-                if (holder.boundId == boundId) holder.ivPostPhoto.setImageBitmap(bitmap)
-            }
-        }
+        holder.llPost.setOnClickListener { onOpenPost(postId) }
+        holder.tvPostAuthor.text = post.optString("author_name")
+        val text = post.optString("text")
+        holder.tvPostText.text = text
+        holder.tvPostText.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        val image = post.stringOrNull("image")
+        holder.ivPostPhoto.visibility = if (image == null) View.GONE else View.VISIBLE
+        Media.load(holder.ivPostPhoto, image)
     }
 }

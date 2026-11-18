@@ -22,7 +22,7 @@ class ChatListAdapter(
     private val onOpen: (String) -> Unit
 ) : RecyclerView.Adapter<ChatListAdapter.ViewHolder>() {
 
-    // One entry of userChats/{me}
+    // One conversation (chats/list.php, saved in SQLite)
     data class Row(
         val chatId: String,
         val otherUid: String,
@@ -30,7 +30,8 @@ class ChatListAdapter(
         val lastType: String,
         val lastSender: String,
         val lastTime: Long,
-        val unread: Int
+        val unread: Int,
+        val theirLastRead: Long = 0L
     )
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -57,7 +58,7 @@ class ChatListAdapter(
         holder.tvAvatar.text = Session.initialsOf(name)
         holder.tvAvatar.backgroundTintList =
             ColorStateList.valueOf(ContextCompat.getColor(context, Session.avatarColor(row.otherUid)))
-        ImageUtils.showPhoto(holder.ivAvatar, person?.photo)
+        Media.showAvatar(holder.ivAvatar, person?.photo)
         holder.vOnline.visibility = if (isOnline(row.otherUid)) View.VISIBLE else View.GONE
 
         // "You: See you there · 1h"
@@ -77,6 +78,8 @@ class ChatListAdapter(
         // What a message looks like in a one-line preview
         fun previewOf(context: android.content.Context, type: String, text: String): String = when (type) {
             ChatStore.TYPE_IMAGE -> context.getString(R.string.chat_preview_photo)
+            ChatStore.TYPE_VIDEO -> context.getString(R.string.chat_preview_video)
+            ChatStore.TYPE_FILE -> context.getString(R.string.chat_preview_file, text)
             ChatStore.TYPE_POST -> context.getString(R.string.chat_preview_post)
             ChatStore.TYPE_CALL -> CallStore.describe(context, text)
             ChatStore.TYPE_SYSTEM ->

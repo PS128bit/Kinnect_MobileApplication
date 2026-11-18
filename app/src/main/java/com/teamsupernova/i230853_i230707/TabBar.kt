@@ -6,10 +6,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.DataSnapshot
-import com.google.firebase.database.DatabaseError
-import com.google.firebase.database.ValueEventListener
 
 /*
   TabBar · shared top tab bar
@@ -47,37 +43,23 @@ object TabBar {
         }
     }
 
-    // Bell badge = number of unread notifications (SQLite, refreshed from the server each time the tab shows).
-    // Chats badge = conversations with unread messages (still the Realtime Database until Chats moves over).
+    // Bell badge = number of unread notifications, Chats badge = conversations with unread messages.
+    // Both come from SQLite and are refreshed from the server each time a tab shows (and by push notifications).
     private fun showBadges(activity: AppCompatActivity) {
         val bellBadge = activity.findViewById<TextView>(R.id.tv_badge_notifications)
         val chatsBadge = activity.findViewById<TextView>(R.id.tv_badge_chats)
         setBadge(bellBadge, NotificationStore.unreadCount())
-        setBadge(chatsBadge, 0)
+        setBadge(chatsBadge, LocalDb.unreadChats())
 
         Changes.listen(activity, Changes.NOTIFICATIONS) { setBadge(bellBadge, NotificationStore.unreadCount()) }
+        Changes.listen(activity, Changes.CHATS) { setBadge(chatsBadge, LocalDb.unreadChats()) }
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onResume(owner: LifecycleOwner) {
                 NotificationStore.refreshUnread(tag = activity) { count -> setBadge(bellBadge, count) }
+                ChatStore.refreshChats(tag = activity)
             }
 
             override fun onDestroy(owner: LifecycleOwner) = Api.cancel(activity)
-        })
-
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
-        val chats = ChatStore.userChats(uid)
-        val chatsListener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) = setBadge(chatsBadge,
-                snapshot.children.count { (it.child("unread").getValue(Int::class.java) ?: 0) > 0 })
-            override fun onCancelled(error: DatabaseError) {}
-        }
-        chats.addValueEventListener(chatsListener)
-
-        // Stop listening when the screen is destroyed
-        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                chats.removeEventListener(chatsListener)
-            }
         })
     }
 

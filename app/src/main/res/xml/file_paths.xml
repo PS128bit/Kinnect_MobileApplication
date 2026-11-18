@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Folders the FileProvider may share: camera photos are saved in the app's cache, under "camera/" -->
+<!-- Folders the FileProvider may share: camera photos are saved in the app's cache, under "camera/";
+     files waiting to be uploaded (opened from a chat before they're sent) are in "outbox/" -->
 <paths>
     <cache-path
         name="camera"
         path="camera/" />
+    <files-path
+        name="outbox"
+        path="outbox/" />
 </paths>

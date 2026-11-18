@@ -87,17 +87,36 @@
                     android:textColor="@color/white"
                     android:textSize="15sp" />
 
-                <!-- Photo: rounded corners (clipToOutline) -->
-                <ImageView
-                    android:id="@+id/iv_msg_photo"
+                <!-- Photo or video (with a play button): rounded corners (clipToOutline) -->
+                <FrameLayout
+                    android:id="@+id/fl_msg_media"
                     android:layout_width="200dp"
                     android:layout_height="140dp"
                     android:layout_gravity="end"
                     android:background="@drawable/bg_photo_rounded"
                     android:clipToOutline="true"
-                    android:contentDescription="@string/cd_other_photo"
-                    android:scaleType="centerCrop"
-                    android:visibility="gone" />
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/iv_msg_photo"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="@string/cd_other_photo"
+                        android:scaleType="centerCrop" />
+
+                    <ImageView
+                        android:id="@+id/iv_msg_play"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_circle"
+                        android:backgroundTint="@color/photo_dim"
+                        android:contentDescription="@string/cd_play_video"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_play"
+                        android:visibility="gone"
+                        app:tint="@color/white" />
+                </FrameLayout>
 
                 <!-- Shared post: author, first photo and the start of the text, in a grey card -->
                 <LinearLayout
@@ -142,6 +161,56 @@
                         android:maxLines="2"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
+                </LinearLayout>
+
+                <!-- File: icon, name and size in a bubble; tap to open -->
+                <LinearLayout
+                    android:id="@+id/ll_msg_file"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end"
+                    android:background="@drawable/bg_chat_bubble"
+                    android:backgroundTint="@color/kinnect_teal"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="12dp"
+                    android:paddingTop="9dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="9dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:contentDescription="@string/cd_file"
+                        android:src="@drawable/ic_file"
+                        app:tint="@color/white" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tv_msg_file_name"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="middle"
+                            android:maxWidth="180dp"
+                            android:maxLines="1"
+                            android:textColor="@color/white"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_msg_file_size"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:alpha="0.8"
+                            android:textColor="@color/white"
+                            android:textSize="12sp" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
 
