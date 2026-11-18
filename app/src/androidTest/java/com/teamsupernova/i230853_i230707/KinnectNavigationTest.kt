@@ -3,64 +3,59 @@ package com.teamsupernova.i230853_i230707
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.pressBack
-import androidx.test.espresso.Espresso.pressBackUnconditionally
 import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.action.ViewActions.scrollTo
-import androidx.test.espresso.assertion.ViewAssertions.matches
-import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
-import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /*
-  TESTS · Navigation
-  Espresso tests for two key flows: Home → Comments → back, and Log in → Menu → Log out.
+  TESTS · Navigation (signed in through the web services)
+  1. The tab bar: Home → Friends → Marketplace → Notifications → Menu → Home.
+  2. Home → Chats (header button) → Back returns to Home.
  */
 @RunWith(AndroidJUnit4::class)
 class KinnectNavigationTest {
 
-    // Test 1: open Comments from the Home post, then Back returns to Home
-    @Test
-    fun homeToCommentsAndBack() {
-        ActivityScenario.launch(HomeActivity::class.java).use {
-            // Scroll to the post's Comment button and tap it
-            onView(withId(R.id.ll_action_comment)).perform(scrollTo(), click())
-
-            // Comments screen is showing
-            onView(withId(R.id.iv_comments_back)).check(matches(isDisplayed()))
-
-            // Back goes to Home again
-            pressBack()
-            onView(withId(R.id.tab_home)).check(matches(isDisplayed()))
-        }
+    @Before
+    fun signIn() {
+        TestSession.allowNotifications()
+        TestSession.signIn()
     }
 
-    // Test 2 (multistep): Log in → Menu tab → Log out lands on Log in with an empty back stack
+    // Test 1: every tab opens its screen
     @Test
-    fun loginMenuLogoutClearsBackStack() {
-        ActivityScenario.launch(LoginActivity::class.java)
+    fun tabBar_opensEveryTab() {
+        ActivityScenario.launch(HomeActivity::class.java)
+        TestSession.waitForView(withId(R.id.rv_feed))
 
-        // Log in → Home
-        onView(withId(R.id.btn_log_in)).perform(click())
+        onView(withId(R.id.tab_friends)).perform(click())
+        TestSession.waitForScreen(FriendsActivity::class.java)
 
-        // Home → Menu tab
+        onView(withId(R.id.tab_marketplace)).perform(click())
+        TestSession.waitForScreen(MarketplaceActivity::class.java)
+
+        onView(withId(R.id.tab_notifications)).perform(click())
+        TestSession.waitForScreen(NotificationsActivity::class.java)
+
         onView(withId(R.id.tab_menu)).perform(click())
+        TestSession.waitForScreen(MenuActivity::class.java)
 
-        // Scroll down to Log out and tap it → Log in screen again
-        onView(withId(R.id.ll_log_out)).perform(scrollTo(), click())
-        onView(withId(R.id.btn_log_in)).check(matches(isDisplayed()))
+        onView(withId(R.id.tab_home)).perform(click())
+        TestSession.waitForScreen(HomeActivity::class.java)
+    }
 
-        // Back from Log in must close the app, because Home and Menu were cleared away.
-        // If anything were left underneath, it would come back to the front (RESUMED).
-        pressBackUnconditionally()
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-            assertTrue("Back stack should be empty after Log out", resumed.isEmpty())
-        }
+    // Test 2: the Chats button in the header, then Back
+    @Test
+    fun homeToChatsAndBack() {
+        ActivityScenario.launch(HomeActivity::class.java)
+        TestSession.waitForView(withId(R.id.rv_feed))
+
+        onView(withId(R.id.iv_header_chats)).perform(click())
+        TestSession.waitForScreen(ChatsActivity::class.java)
+
+        pressBack()
+        TestSession.waitForScreen(HomeActivity::class.java)
     }
 }
