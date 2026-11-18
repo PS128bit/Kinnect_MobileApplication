@@ -10,6 +10,22 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
+    <!-- Offline / syncing strip: "You're offline · showing saved posts", "Syncing 3 changes…" (hidden when all is sent) -->
+    <TextView
+        android:id="@+id/tv_sync_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/teal_light"
+        android:gravity="center"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:textColor="@color/kinnect_teal"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <!-- Composer: your avatar, "What's on your mind?" pill, photo button -->
     <LinearLayout
         android:id="@+id/ll_composer"

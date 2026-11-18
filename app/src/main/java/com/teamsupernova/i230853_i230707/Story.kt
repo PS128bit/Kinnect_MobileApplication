@@ -197,14 +197,13 @@ object StoryStore {
         }.start()
     }
 
-    // Someone (not the owner) watched it. Not queued: if it doesn't reach the server, it's sent next time.
+    // Someone (not the owner) watched it: seen at once on the phone, and queued so the owner's
+    // "Seen by" gets it even if you watched it offline (only once per story)
     fun markSeen(story: Story, me: String) {
-        if (story.uid == me || story.pending) return
-        if (!story.seen) {
-            LocalDb.markStorySeen(story.id)
-            Changes.notify(Changes.STORIES)
-        }
-        Api.post("stories/view.php", JSONObject().put("story_id", story.id))
+        if (story.uid == me || story.pending || story.seen) return
+        LocalDb.markStorySeen(story.id)
+        Changes.notify(Changes.STORIES)
+        Outbox.add(Outbox.STORY_VIEW, "stories/view.php", JSONObject().put("story_id", story.id), entityId = story.id)
     }
 
     // Like / Love / Haha from the Story viewer (queued, so it works offline)

@@ -691,4 +691,12 @@
     <!-- Assignment 3 · marketplace on the web services -->
     <string name="listing_posting">Posting…</string>
     <string name="listing_not_posted">Couldn’t post</string>
+    <!-- Assignment 3 · offline strip on Home -->
+    <string name="sync_offline">You’re offline · showing saved posts</string>
+    <string name="sync_offline_waiting">You’re offline · %1$s will sync when you’re back</string>
+    <string name="sync_syncing">Syncing %1$s…</string>
+    <plurals name="sync_changes">
+        <item quantity="one">%d change</item>
+        <item quantity="other">%d changes</item>
+    </plurals>
 </resources>

@@ -38,6 +38,8 @@ class KinnectApp : Application() {
                 if (startedScreens++ == 0) {
                     isVisible = true
                     Presence.appVisible()
+                    // Coming back to the app: send anything still waiting straight away
+                    Sync.kick()
                     // Incoming calls open their screen straight away while the app is open
                     CallWatcher.start(this@KinnectApp)
                 }

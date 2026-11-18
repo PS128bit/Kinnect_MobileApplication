@@ -428,8 +428,14 @@ object LocalDb {
         db.beginTransaction()
         try {
             val waiting = db.query("stories", arrayOf("id"), "pending = 1", null, null, null, null).mapRows { it.str("id")!! }.toSet()
+            // Watched on this phone (the view may still be waiting to sync): stays seen
+            val seen = db.query("stories", arrayOf("id"), "seen = 1", null, null, null, null).mapRows { it.str("id")!! }.toSet()
             db.delete("stories", "pending = 0", null)
-            for (story in stories) if (story.optString("id") !in waiting) saveStory(story)
+            for (story in stories) {
+                if (story.optString("id") in waiting) continue
+                if (story.optString("id") in seen) story.put("seen", true)
+                saveStory(story)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

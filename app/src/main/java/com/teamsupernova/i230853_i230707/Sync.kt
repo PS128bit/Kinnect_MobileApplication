@@ -37,6 +37,8 @@ object Outbox {
     const val STORY_UPLOAD = "story_upload"
     const val STORY_DELETE = "story_delete"
     const val STORY_REACT = "story_react"
+    // You watched someone's story (sent later if you watched it offline)
+    const val STORY_VIEW = "story_view"
     const val MESSAGE_SEND = "message_send"
     // Edit, delete or heart of a message
     const val MESSAGE_CHANGE = "message_change"
@@ -53,6 +55,7 @@ object Outbox {
         val fileList = JSONArray()
         for ((field, path) in files) fileList.put(JSONObject().put("field", field).put("path", path))
         LocalDb.addAction(actionId, type, endpoint, params, fileList, entityId)
+        Changes.notify(Changes.SYNC)
         Sync.kick()
         return actionId
     }
@@ -99,6 +102,7 @@ object Sync {
                 result.ok -> {
                     LocalDb.removeAction(action.seq)
                     onSuccess(action, result.json!!)
+                    Changes.notify(Changes.SYNC)
                 }
                 result.status == 401 -> return Outcome.STOPPED
                 result.isNetworkError -> {
@@ -109,6 +113,7 @@ object Sync {
                     // The server refused it (e.g. the post was deleted meanwhile): drop it and undo it on the phone
                     LocalDb.removeAction(action.seq)
                     onRefused(action, result)
+                    Changes.notify(Changes.SYNC)
                 }
             }
         }
@@ -135,7 +140,7 @@ object Sync {
             Outbox.POST_CREATE -> PostStore.onCreated(action, reply)
             Outbox.REACTION -> Reactions.onSynced(action, reply)
             Outbox.COMMENT_ADD, Outbox.COMMENT_LIKE, Outbox.COMMENT_DELETE -> CommentStore.onSynced(action, reply)
-            Outbox.STORY_UPLOAD, Outbox.STORY_DELETE, Outbox.STORY_REACT -> StoryStore.onSynced(action, reply)
+            Outbox.STORY_UPLOAD, Outbox.STORY_DELETE, Outbox.STORY_REACT, Outbox.STORY_VIEW -> StoryStore.onSynced(action, reply)
             Outbox.MESSAGE_SEND, Outbox.MESSAGE_CHANGE -> ChatStore.onSynced(action, reply)
             Outbox.LISTING_CREATE, Outbox.LISTING_DELETE -> MarketStore.onSynced(action, reply)
         }
@@ -149,7 +154,7 @@ object Sync {
             Outbox.POST_CREATE -> PostStore.onRefused(action)
             Outbox.REACTION -> Reactions.onSynced(action, null)
             Outbox.COMMENT_ADD, Outbox.COMMENT_LIKE, Outbox.COMMENT_DELETE -> CommentStore.onSynced(action, null)
-            Outbox.STORY_UPLOAD, Outbox.STORY_DELETE, Outbox.STORY_REACT -> StoryStore.onSynced(action, null)
+            Outbox.STORY_UPLOAD, Outbox.STORY_DELETE, Outbox.STORY_REACT, Outbox.STORY_VIEW -> StoryStore.onSynced(action, null)
             Outbox.MESSAGE_SEND, Outbox.MESSAGE_CHANGE -> ChatStore.onRefused(action, result)
             Outbox.LISTING_CREATE, Outbox.LISTING_DELETE -> MarketStore.onSynced(action, null)
         }

@@ -20,6 +20,8 @@ object Changes {
     const val CHATS = "chats"
     const val MESSAGES = "messages"
     const val LISTINGS = "listings"
+    // The sync queue changed (an action was added or sent)
+    const val SYNC = "sync"
     const val NETWORK = "network"
 
     private val mainThread = Handler(Looper.getMainLooper())

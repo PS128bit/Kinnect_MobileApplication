@@ -144,6 +144,10 @@ class HomeActivity : AppCompatActivity() {
         // Stories saved on the phone at once, then whenever they change (refresh, shared, deleted)
         showStories()
         Changes.listen(this, Changes.STORIES) { showStories() }
+
+        // Offline / syncing strip at the top of the feed
+        showSyncStatus()
+        Changes.listen(this, Changes.NETWORK, Changes.SYNC) { showSyncStatus() }
     }
 
     // Composer and stories (the first row of the feed)
@@ -174,6 +178,22 @@ class HomeActivity : AppCompatActivity() {
             getString(R.string.composer_prompt_name, name.substringBefore(" "))
         top.findViewById<TextView>(R.id.tv_create_story_avatar).text = Session.initialsOf(name)
         Media.showAvatar(top.findViewById<ImageView>(R.id.iv_create_story_avatar), photo)
+    }
+
+    // "You're offline · showing saved posts" (and how many changes wait), "Syncing 3 changes…" once back online,
+    // nothing when everything has reached the server
+    private fun showSyncStatus() {
+        val strip = top.findViewById<TextView>(R.id.tv_sync_status)
+        val waiting = Outbox.pendingCount
+        val text = when {
+            !Net.isOnline && waiting > 0 ->
+                getString(R.string.sync_offline_waiting, resources.getQuantityString(R.plurals.sync_changes, waiting, waiting))
+            !Net.isOnline -> getString(R.string.sync_offline)
+            waiting > 0 -> getString(R.string.sync_syncing, resources.getQuantityString(R.plurals.sync_changes, waiting, waiting))
+            else -> null
+        }
+        strip.text = text
+        strip.visibility = if (text == null) View.GONE else View.VISIBLE
     }
 
     // The server already sends only your and your friends' posts, newest first; hidden ones are skipped
