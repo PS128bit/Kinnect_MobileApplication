@@ -292,7 +292,7 @@ i230853_i230707/
 
 - Not committed to git: `local.properties` (server address, Agora App ID and **App Certificate**), `backend/config.php`
   (**database password**), `backend/keys/*` (Firebase service-account key), `backend/uploads/*` and
-  `app/src/main/assets/fcm_service_account.json`. The repository is private.
+  `app/src/main/assets/fcm_service_account.json`. The repository is public, so keep these files out of every commit.
 - `.htaccess` files stop the web server from serving `config.php`, `.sql` files, `lib/`, `keys/` and `migrations/`,
   and stop scripts from running in `uploads/`.
 - Every endpoint checks that you may do what you ask (your own posts, messages, stories, listings; chats you're in;
